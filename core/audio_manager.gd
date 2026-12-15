@@ -11,7 +11,7 @@ const AUDIO_DIRS := [
 	"res://assets/audio/sfx",
 	"res://assets/audio",
 ]
-const AUDIO_EXTS := [".wav", ".ogg", ".mp3"]
+const AUDIO_EXTS := [".ogg", ".wav", ".mp3"]
 
 
 func _ready() -> void:

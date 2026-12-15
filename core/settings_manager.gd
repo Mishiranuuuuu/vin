@@ -10,6 +10,7 @@ var sfx_volume: float = 0.85
 var text_speed: float = 45.0 # characters per second (0 = instant)
 var auto_delay: float = 1.6 # seconds after line finishes in auto mode
 var fullscreen: bool = false
+var allow_os_effects: bool = true # master kill-switch for desktop/OS fourth-wall effects
 
 
 func _ready() -> void:
@@ -25,6 +26,7 @@ func load_settings() -> void:
 	text_speed = clampf(float(cfg.get_value("text", "text_speed", 45.0)), 0.0, 150.0)
 	auto_delay = clampf(float(cfg.get_value("text", "auto_delay", 1.6)), 0.3, 6.0)
 	fullscreen = bool(cfg.get_value("display", "fullscreen", false))
+	allow_os_effects = bool(cfg.get_value("meta", "allow_os_effects", true))
 	settings_changed.emit()
 
 
@@ -35,5 +37,6 @@ func save_settings() -> void:
 	cfg.set_value("text", "text_speed", text_speed)
 	cfg.set_value("text", "auto_delay", auto_delay)
 	cfg.set_value("display", "fullscreen", fullscreen)
+	cfg.set_value("meta", "allow_os_effects", allow_os_effects)
 	cfg.save(SETTINGS_PATH)
 	settings_changed.emit()

@@ -6,6 +6,7 @@ extends VNScript
 var project: Dictionary = {}
 var start_sequence_override: String = ""
 var story_state: Dictionary = {}
+var _seq_exec_id: int = 0
 
 
 func _init(project_data: Dictionary = {}, start_seq: String = "") -> void:
@@ -33,7 +34,11 @@ func _run_sequence(seq: Dictionary) -> String:
 	if clips.is_empty():
 		return ""
 
-	# Group starting clips by sequence index and compute full executable range (including spans)
+	# Unique execution token for this scene invocation: invalidates any pending delayed clips on exit/jump!
+	_seq_exec_id += 1
+	var my_seq_id := _seq_exec_id
+
+	# Group starting clips by sequence index and compute full executable range (including spans + cleanups)
 	var starts_at: Dictionary = {}
 	for clip in clips:
 		var b := int(clip.get("beat", 0))
@@ -45,12 +50,15 @@ func _run_sequence(seq: Dictionary) -> String:
 	var open_sub_windows: Dictionary = {} # id -> true
 	var stretched_fullscreen_active := false
 	var stretched_wallpaper_active := false
+	var executed_blocking_ids: Dictionary = {} # prevents stretched say/narrator/choice from re-executing!
 
 	for beat in range(max_beat + 1):
 		if is_aborted():
+			_seq_exec_id += 1
 			return ""
 
 		# 1. Auto-cleanup for stretched (span > 1) stateful meta clips that just ended at `beat`
+		var did_cleanup := false
 		for c in clips:
 			var span := TimelineEvaluator.get_clip_span(c)
 			if span <= 1:
@@ -65,14 +73,17 @@ func _run_sequence(seq: Dictionary) -> String:
 					if open_sub_windows.has(sid) and not _has_active_subwin_at(clips, sid, beat):
 						close_sub_window(sid)
 						open_sub_windows.erase(sid)
+						did_cleanup = true
 				"window_fullscreen":
 					if bool(p.get("enabled", false)) and stretched_fullscreen_active:
 						window_fullscreen(false)
 						stretched_fullscreen_active = false
+						did_cleanup = true
 				"change_wallpaper":
 					if stretched_wallpaper_active:
 						restore_wallpaper()
 						stretched_wallpaper_active = false
+						did_cleanup = true
 
 		# 2. Sort clips starting on `beat` in canonical priority order
 		var starting_here: Array = TimelineEvaluator.sort_clips_by_priority(starts_at.get(beat, []))
@@ -110,9 +121,11 @@ func _run_sequence(seq: Dictionary) -> String:
 		# 3. Execute non-transform setup clips starting on `beat`
 		for c in setup_clips:
 			if is_aborted():
+				_seq_exec_id += 1
 				return ""
-			var hook_jump := await _execute_clip(c)
+			var hook_jump := await _execute_clip(c, my_seq_id)
 			if not hook_jump.is_empty():
+				_seq_exec_id += 1
 				return hook_jump
 
 		# 4. Enforce CONTINUING spanning clips (start < beat < start + span) across ALL tracks!
@@ -170,31 +183,32 @@ func _run_sequence(seq: Dictionary) -> String:
 					play_music(String(ap.get("track", "")), bool(ap.get("loop", true)))
 
 		# 4e. Window title cutaway-restore, window position/size holds, then shake continuation
+		var win_ctrl := _get_window_controller()
 		if not starting_kinds.has("window_title"):
 			var top_title := TimelineEvaluator._latest_of_kind(continuing, "window_title")
 			if not top_title.is_empty():
 				var want_title := String(top_title.get("params", {}).get("title", ""))
-				if want_title != WindowController.get_title():
+				if win_ctrl == null or want_title != String(win_ctrl.call("get_title")):
 					window_title(want_title)
 		if not starting_kinds.has("window_slide") and not starting_kinds.has("window_center"):
 			var top_wpos := TimelineEvaluator._latest_of_kind(continuing, "window_slide")
 			if not top_wpos.is_empty():
 				var wp: Dictionary = top_wpos.get("params", {})
 				var want_pos := Vector2i(int(wp.get("x", 100)), int(wp.get("y", 100)))
-				if WindowController.get_window_position() != want_pos:
+				if win_ctrl == null or win_ctrl.call("get_window_position") != want_pos:
 					window_move(want_pos.x, want_pos.y)
 		if not starting_kinds.has("resize_window"):
 			var top_wsz := TimelineEvaluator._latest_of_kind(continuing, "resize_window")
 			if not top_wsz.is_empty():
 				var wz: Dictionary = top_wsz.get("params", {})
 				var want_sz := Vector2i(int(wz.get("width", 1280)), int(wz.get("height", 720)))
-				if WindowController.get_window_size() != want_sz:
+				if win_ctrl == null or win_ctrl.call("get_window_size") != want_sz:
 					resize_window(want_sz.x, want_sz.y, 0, "LINEAR")
 		if not starting_kinds.has("window_shake"):
 			var top_shake := TimelineEvaluator._latest_of_kind(continuing, "window_shake")
 			if not top_shake.is_empty():
 				var sp: Dictionary = top_shake.get("params", {})
-				window_shake(int(sp.get("intensity", 14)), int(sp.get("duration_ms", 500)))
+				window_shake(int(sp.get("intensity", 14)), TimelineData.get_duration_ms(top_shake))
 
 		# 4f. Spanning variable holds
 		for c in continuing:
@@ -206,66 +220,89 @@ func _run_sequence(seq: Dictionary) -> String:
 		# 5. Execute newly starting move_char / scale_char clips (with smooth tween animation!)
 		for c in transform_clips:
 			if is_aborted():
+				_seq_exec_id += 1
 				return ""
-			await _execute_clip(c)
+			await _execute_clip(c, my_seq_id)
 
-		# 6. Execute blocking Dialogue / Choice / Jump / Wait clips (or hold a spanning Say/Narrator!)
+		# 6. Execute blocking Dialogue / Choice / Jump / Wait clips STARTING at this second.
+		# Stretched dialogue/choice clips NEVER re-execute on continuing beats — their active dialogue
+		# stays visible on screen naturally while non-blocking timeline beats advance on the 1s clock!
 		if not blocking_clips.is_empty():
 			for c in blocking_clips:
 				if is_aborted():
+					_seq_exec_id += 1
 					return ""
-				var jump_target := await _execute_clip(c)
+				var cid := String(c.get("id", ""))
+				var ck := String(c.get("kind", ""))
+				if ck in ["say", "narrator", "choice"]:
+					if executed_blocking_ids.has(cid):
+						continue
+					executed_blocking_ids[cid] = true
+				var jump_target := await _execute_clip(c, my_seq_id)
 				if not jump_target.is_empty():
+					_seq_exec_id += 1
 					return jump_target
 		else:
-			var cont_choice := TimelineEvaluator._latest_of_kind(continuing, "choice")
-			if not cont_choice.is_empty():
-				var jump_target := await _execute_clip(cont_choice)
-				if not jump_target.is_empty():
-					return jump_target
-			else:
-				var cont_dlg := TimelineEvaluator._latest_of_kinds(continuing, ["say", "narrator"])
-				if not cont_dlg.is_empty():
-					await _execute_clip(cont_dlg)
+			# Time-aligned non-blocking second: respect the 1-second timeline clock (plus any longer animation)
+			# whenever more timeline beats remain after `beat` (skipped immediately during save replay!).
+			if beat < max_beat and not (did_cleanup and starting_here.is_empty() and continuing.is_empty()):
+				var beat_wait_ms := 1000
+				for c in starting_here:
+					var end_ms := TimelineData.get_enter_ms(c) + TimelineData.get_duration_ms(c) + TimelineData.get_exit_ms(c)
+					if end_ms > beat_wait_ms:
+						beat_wait_ms = end_ms
+				if not await sleep(beat_wait_ms):
+					_seq_exec_id += 1
+					return ""
 
+	_seq_exec_id += 1
 	return ""
+
+
+func _get_window_controller() -> Node:
+	if _engine == null or not is_instance_valid(_engine):
+		return null
+	return _engine.get_node_or_null("/root/WindowController")
 
 
 func _has_active_subwin_at(clips: Array, sid: String, beat: int) -> bool:
 	return TimelineEvaluator._has_later_clip(clips, "create_sub_window", sid, beat)
 
 
-func _execute_clip(clip: Dictionary) -> String:
+func _execute_clip(clip: Dictionary, owner_seq_id: int) -> String:
 	var kind := String(clip.get("kind", ""))
 	var p: Dictionary = clip.get("params", {})
 	var enter_ms := TimelineData.get_enter_ms(clip)
 	var dur_ms := TimelineData.get_duration_ms(clip)
 	var exit_ms := TimelineData.get_exit_ms(clip)
 
-	# Non-blocking clips with Enter delay schedule asynchronously without freezing parallel cues!
+	# Non-blocking clips with Enter delay schedule asynchronously, scoped to `owner_seq_id`!
 	if enter_ms > 0 and not TimelineEvaluator.is_blocking(kind) and kind != "call_script":
-		_run_delayed_clip(clip, enter_ms)
+		_run_delayed_clip(clip, enter_ms, owner_seq_id)
 		return ""
 
 	if enter_ms > 0:
 		if not await sleep(enter_ms):
 			return ""
+		if owner_seq_id != _seq_exec_id:
+			return ""
 
 	var jump_res := await _execute_clip_now(kind, p, dur_ms)
 
-	if exit_ms > 0 and not is_aborted() and not is_skipping():
+	if exit_ms > 0 and not is_aborted() and not is_skipping() and owner_seq_id == _seq_exec_id:
 		await sleep(exit_ms)
 
 	return jump_res
 
 
-func _run_delayed_clip(clip: Dictionary, delay_ms: int) -> void:
+func _run_delayed_clip(clip: Dictionary, delay_ms: int, owner_seq_id: int) -> void:
 	if is_skipping():
-		await _execute_clip_now(String(clip.get("kind", "")), clip.get("params", {}), TimelineData.get_duration_ms(clip))
+		if owner_seq_id == _seq_exec_id:
+			await _execute_clip_now(String(clip.get("kind", "")), clip.get("params", {}), TimelineData.get_duration_ms(clip))
 		return
 	if not await sleep(delay_ms):
 		return
-	if is_aborted():
+	if is_aborted() or owner_seq_id != _seq_exec_id:
 		return
 	await _execute_clip_now(String(clip.get("kind", "")), clip.get("params", {}), TimelineData.get_duration_ms(clip))
 

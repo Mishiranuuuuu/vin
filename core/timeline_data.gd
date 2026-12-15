@@ -320,16 +320,98 @@ static func save_to_file(project: Dictionary, path: String) -> bool:
 	return true
 
 
-static func load_from_file(path: String) -> Dictionary:
+const CURRENT_SCHEMA_VERSION := 1
+
+
+static func validate_and_normalize(data: Variant) -> Dictionary:
+	var errors: Array[String] = []
+	var warnings: Array[String] = []
+	if not (data is Dictionary):
+		errors.append("Project root must be a JSON object.")
+		return {"ok": false, "project": {}, "errors": errors, "warnings": warnings}
+
+	var proj: Dictionary = (data as Dictionary).duplicate(true)
+	if not proj.has("sequences") or not (proj["sequences"] is Dictionary) or (proj["sequences"] as Dictionary).is_empty():
+		errors.append("Project must contain a non-empty 'sequences' object.")
+		return {"ok": false, "project": {}, "errors": errors, "warnings": warnings}
+
+	var ver := int(proj.get("version", CURRENT_SCHEMA_VERSION))
+	if ver > CURRENT_SCHEMA_VERSION:
+		warnings.append("Project schema version %d is newer than supported version %d." % [ver, CURRENT_SCHEMA_VERSION])
+	proj["version"] = ver
+	if not proj.has("title") or String(proj["title"]).strip_edges().is_empty():
+		proj["title"] = "Untitled Visual Novel"
+
+	var seqs: Dictionary = proj["sequences"]
+	for seq_name in seqs.keys():
+		var seq_val = seqs[seq_name]
+		if not (seq_val is Dictionary):
+			errors.append("Sequence '%s' must be an object." % String(seq_name))
+			return {"ok": false, "project": {}, "errors": errors, "warnings": warnings}
+		var seq: Dictionary = seq_val
+		if not seq.has("tracks") or not (seq["tracks"] is Array) or (seq["tracks"] as Array).is_empty():
+			warnings.append("Sequence '%s' had missing/empty tracks; restored default tracks." % String(seq_name))
+			seq["tracks"] = create_default_tracks()
+		if not seq.has("clips") or not (seq["clips"] is Array):
+			warnings.append("Sequence '%s' had missing clips array; initialized empty." % String(seq_name))
+			seq["clips"] = []
+
+		var valid_clips: Array = []
+		for idx in range((seq["clips"] as Array).size()):
+			var raw_c = seq["clips"][idx]
+			if not (raw_c is Dictionary):
+				warnings.append("Skipped malformed clip #%d in sequence '%s'." % [idx, String(seq_name)])
+				continue
+			var c: Dictionary = raw_c
+			var kind := String(c.get("kind", "")).strip_edges()
+			if kind.is_empty():
+				warnings.append("Skipped clip #%d without 'kind' in sequence '%s'." % [idx, String(seq_name)])
+				continue
+			if String(c.get("id", "")).is_empty():
+				c["id"] = generate_clip_id()
+			c["beat"] = maxi(0, int(c.get("beat", 0)))
+			c["span"] = maxi(1, int(c.get("span", 1)))
+			c["enter_ms"] = maxi(0, int(c.get("enter_ms", 0)))
+			c["duration_ms"] = get_duration_ms(c)
+			c["exit_ms"] = maxi(0, int(c.get("exit_ms", 0)))
+			if not c.has("params") or not (c["params"] is Dictionary):
+				c["params"] = {}
+			if String(c.get("track", "")).is_empty():
+				c["track"] = find_default_track_for_kind(seq, kind)
+			valid_clips.append(c)
+		seq["clips"] = valid_clips
+
+	var start_seq := String(proj.get("start_sequence", ""))
+	if start_seq.is_empty() or not seqs.has(start_seq):
+		var first_seq := String(seqs.keys()[0])
+		warnings.append("Invalid start_sequence '%s'; defaulted to '%s'." % [start_seq, first_seq])
+		proj["start_sequence"] = first_seq
+
+	return {"ok": true, "project": proj, "errors": errors, "warnings": warnings}
+
+
+static func load_from_file_validated(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
-		push_warning("[TimelineData] Timeline file not found: %s" % path)
-		return {}
+		return {"ok": false, "project": {}, "errors": ["Timeline file not found: %s" % path], "warnings": []}
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
-		return {}
+		return {"ok": false, "project": {}, "errors": ["Cannot open timeline file: %s" % path], "warnings": []}
 	var parsed = JSON.parse_string(f.get_as_text())
 	f.close()
-	return parsed if parsed is Dictionary else {}
+	if parsed == null:
+		return {"ok": false, "project": {}, "errors": ["Invalid JSON syntax in %s" % path], "warnings": []}
+	return validate_and_normalize(parsed)
+
+
+static func load_from_file(path: String) -> Dictionary:
+	var res := load_from_file_validated(path)
+	for w in res.get("warnings", []):
+		push_warning("[TimelineData] " + String(w))
+	if not bool(res.get("ok", false)):
+		for e in res.get("errors", []):
+			push_warning("[TimelineData] " + String(e))
+		return {}
+	return res["project"] as Dictionary
 
 
 static func _strip_bbcode(s: String) -> String:

@@ -41,6 +41,7 @@ vin/
 ├── assets/        # Backgrounds, character sprites, music/audio, misc images, and UI theme
 ├── runtime/       # Pre-built VinPlayer.exe runtime template (gitignored, built via export preset)
 ├── builds/        # Exported standalone games (gitignored)
+├── tests/         # Automated headless regression test suite (run_tests.gd)
 └── docs/          # Project documentation
 ```
 
@@ -53,6 +54,20 @@ Full guides and references live in [docs/](docs/README.md):
 - [GDScript Scripting Guide](docs/scripting-guide.md) — Timeline script hooks, story variables, writing `VNScript` stories, and replay-safe scripting.
 - [Exporting Standalone Games](docs/exporting.md) — Building `VinPlayer.exe`, packing `game.pck`, manifest structure, and OS feature notes.
 - [Architecture Overview](docs/architecture.md) — Autoloads, boot routing, unified timeline evaluation, replay-based save/load, and multi-window design.
+
+## Testing
+
+Run the headless regression suite from the command line:
+
+```bash
+godot --headless --path . --script res://tests/run_tests.gd
+```
+
+The suite covers timeline auto-cleanup boundaries, spanning/cutaway evaluation, JSON schema validation, Undo/Redo history, `MetaOS` safeguards and wallpaper backup recovery, immediate `wait_ms` cancellation, stretched dialogue single-execution, delayed-clip scene scoping, 1s timeline clock pacing, and replay-based save/load determinism.
+
+## License
+
+Source code is licensed under the [MIT License](LICENSE). Bundled demo art and music remain under their respective creators' licenses—see [assets/Credit.txt](assets/Credit.txt).
 
 ## Credits
 

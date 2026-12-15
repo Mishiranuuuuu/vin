@@ -104,8 +104,8 @@ static func sort_clips_by_start(clips: Array) -> Array:
 
 
 ## Returns the highest sequence index that the runtime should step through for a scene.
-## Accounts for clip spans (e.g. a 3-seq dialogue/shake/scale clip) without creating empty trailing pauses
-## for passive background/BGM beds that simply extend past the last dialogue beat.
+## Accounts for clip spans AND stretched (span > 1) auto-cleanup boundaries
+## (create_sub_window, window_fullscreen, change_wallpaper) so cleanup always executes.
 static func get_max_executable_seq(clips: Array) -> int:
 	var max_seq := 0
 	for c in clips:
@@ -114,11 +114,21 @@ static func get_max_executable_seq(clips: Array) -> int:
 		var kind := String(c.get("kind", ""))
 		if start > max_seq:
 			max_seq = start
-		# Clips whose span actively extends playback beats:
-		if kind in ["say", "narrator", "choice", "window_shake"]:
+		if kind in [
+			"say", "narrator", "choice", "window_shake",
+			"move_char", "scale_char", "dialog_slide",
+			"window_slide", "resize_window", "hide_char",
+		]:
 			var end_inclusive := start + span - 1
 			if end_inclusive > max_seq:
 				max_seq = end_inclusive
+		# Stretched stateful OS/window clips perform auto-cleanup at `start + span`
+		if span > 1 and kind in ["create_sub_window", "change_wallpaper"]:
+			if start + span > max_seq:
+				max_seq = start + span
+		elif span > 1 and kind == "window_fullscreen" and bool(c.get("params", {}).get("enabled", false)):
+			if start + span > max_seq:
+				max_seq = start + span
 	return max_seq
 
 

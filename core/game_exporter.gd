@@ -112,17 +112,37 @@ static func export_game(project: Dictionary, options: Dictionary) -> Dictionary:
 		return {"ok": false, "error": "PCKPacker.pck_start failed (err %d)" % start_err}
 
 	var file_count := 0
-	packer.add_file("res://game_manifest.json", manifest_abs)
+	var failed_files: Array[String] = []
+
+	var add_man_err := packer.add_file("res://game_manifest.json", manifest_abs)
+	if add_man_err != OK:
+		DirAccess.remove_absolute(manifest_abs)
+		DirAccess.remove_absolute(story_abs)
+		return {"ok": false, "error": "Failed to pack game_manifest.json (err %d)" % add_man_err}
 	file_count += 1
-	packer.add_file("res://timelines/story.vntl.json", story_abs)
+
+	var add_story_err := packer.add_file("res://timelines/story.vntl.json", story_abs)
+	if add_story_err != OK:
+		DirAccess.remove_absolute(manifest_abs)
+		DirAccess.remove_absolute(story_abs)
+		return {"ok": false, "error": "Failed to pack story.vntl.json (err %d)" % add_story_err}
 	file_count += 1
 
 	if include_assets:
 		for res_dir in ASSET_SUBDIRS:
-			file_count += _pack_directory_recursive(packer, res_dir, ALLOWED_ASSET_EXTS)
+			file_count += _pack_directory_recursive(packer, res_dir, ALLOWED_ASSET_EXTS, failed_files)
 
 	if include_scripts:
-		file_count += _pack_directory_recursive(packer, "res://stories", ["gd"])
+		file_count += _pack_directory_recursive(packer, "res://stories", ["gd"], failed_files)
+
+	if not failed_files.is_empty():
+		DirAccess.remove_absolute(manifest_abs)
+		DirAccess.remove_absolute(story_abs)
+		return {
+			"ok": false,
+			"error": "Failed to pack %d file(s) into game.pck: %s" % [failed_files.size(), ", ".join(failed_files.slice(0, 5))],
+			"failed_files": failed_files,
+		}
 
 	var flush_err := packer.flush(false)
 	DirAccess.remove_absolute(manifest_abs)
@@ -146,7 +166,7 @@ static func export_game(project: Dictionary, options: Dictionary) -> Dictionary:
 	}
 
 
-static func _pack_directory_recursive(packer: PCKPacker, res_dir: String, allowed_exts: Array) -> int:
+static func _pack_directory_recursive(packer: PCKPacker, res_dir: String, allowed_exts: Array, failed_files: Array[String]) -> int:
 	var count := 0
 	var da := DirAccess.open(res_dir)
 	if da == null:
@@ -159,14 +179,19 @@ static func _pack_directory_recursive(packer: PCKPacker, res_dir: String, allowe
 			continue
 		var full_res := res_dir.path_join(name)
 		if da.current_is_dir():
-			count += _pack_directory_recursive(packer, full_res, allowed_exts)
+			count += _pack_directory_recursive(packer, full_res, allowed_exts, failed_files)
 		else:
 			var ext := name.get_extension().to_lower()
 			if ext in allowed_exts and not name.ends_with(".import") and not name.ends_with(".uid"):
 				var abs_src := ProjectSettings.globalize_path(full_res)
 				if FileAccess.file_exists(abs_src):
-					if packer.add_file(full_res, abs_src) == OK:
+					var err := packer.add_file(full_res, abs_src)
+					if err == OK:
 						count += 1
+					else:
+						failed_files.append("%s (err %d)" % [full_res, err])
+				else:
+					failed_files.append("%s (missing on disk)" % full_res)
 		name = da.get_next()
 	da.list_dir_end()
 	return count

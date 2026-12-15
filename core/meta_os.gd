@@ -1,14 +1,26 @@
 extends Node
 ## Fourth-wall breaking OS interactions: native popups, notifications,
-## browser links, and Windows desktop wallpaper manipulation + auto-restore.
+## browser links, and Windows desktop wallpaper manipulation with persistent crash recovery
+## and a master SettingsManager.allow_os_effects safeguard.
+
+const WALLPAPER_BACKUP_PATH := "user://wallpaper_backup.cfg"
 
 var _saved_wallpaper_path: String = ""
+
+
+func _ready() -> void:
+	_load_wallpaper_backup()
+	# Crash recovery: if a previous run terminated unexpectedly with a modified wallpaper,
+	# restore the user's original desktop wallpaper automatically on next launch!
+	if not _saved_wallpaper_path.is_empty() and is_windows() and not DisplayServer.get_name() == "headless":
+		push_warning("[MetaOS] Found unrestored wallpaper backup from an interrupted session — restoring automatically.")
+		restore_wallpaper()
 
 
 func _notification(what: int) -> void:
 	# Safety net: if the player closes the game while wallpaper is still modified, restore it.
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		if not _saved_wallpaper_path.is_empty():
+		if has_wallpaper_backup():
 			restore_wallpaper()
 
 
@@ -16,15 +28,34 @@ func is_windows() -> bool:
 	return OS.get_name() == "Windows"
 
 
+func is_os_effects_enabled() -> bool:
+	return SettingsManager.allow_os_effects
+
+
+func has_wallpaper_backup() -> bool:
+	if not _saved_wallpaper_path.is_empty():
+		return true
+	return FileAccess.file_exists(WALLPAPER_BACKUP_PATH)
+
+
 func fake_error(title: String, message: String) -> void:
+	if not is_os_effects_enabled():
+		push_warning("[MetaOS] fake_error suppressed (OS 4th-Wall Effects disabled in Settings).")
+		return
 	OS.alert(message, title)
 
 
 func open_website(url: String) -> void:
+	if not is_os_effects_enabled():
+		push_warning("[MetaOS] open_website suppressed (OS 4th-Wall Effects disabled in Settings).")
+		return
 	OS.shell_open(url)
 
 
 func show_notification(title: String, message: String) -> void:
+	if not is_os_effects_enabled():
+		push_warning("[MetaOS] show_notification suppressed (OS 4th-Wall Effects disabled in Settings).")
+		return
 	if is_windows():
 		var safe_title := title.replace("'", "''")
 		var safe_msg := message.replace("'", "''")
@@ -72,12 +103,17 @@ func get_wallpaper() -> String:
 
 
 func change_wallpaper(image_path: String) -> bool:
+	if not is_os_effects_enabled():
+		push_warning("[MetaOS] change_wallpaper suppressed (OS 4th-Wall Effects disabled in Settings).")
+		return false
 	if not is_windows():
 		push_warning("[MetaOS] Wallpaper changing is only supported on Windows.")
 		return false
 
 	if _saved_wallpaper_path.is_empty():
-		_saved_wallpaper_path = get_wallpaper()
+		var cur := get_wallpaper()
+		if not cur.is_empty():
+			_save_wallpaper_backup(cur)
 
 	var abs_path := _resolve_to_os_image_path(image_path)
 	if abs_path.is_empty():
@@ -88,16 +124,39 @@ func change_wallpaper(image_path: String) -> bool:
 
 
 func restore_wallpaper() -> bool:
+	if _saved_wallpaper_path.is_empty():
+		_load_wallpaper_backup()
 	if not is_windows() or _saved_wallpaper_path.is_empty():
 		return false
 	var ok := _apply_windows_wallpaper(_saved_wallpaper_path)
 	if ok:
-		_saved_wallpaper_path = ""
+		_clear_wallpaper_backup()
 	return ok
 
 
+func _save_wallpaper_backup(original_path: String) -> void:
+	_saved_wallpaper_path = original_path
+	var cfg := ConfigFile.new()
+	cfg.set_value("recovery", "original_wallpaper", original_path)
+	cfg.set_value("recovery", "saved_at", Time.get_datetime_string_from_system(false, true))
+	cfg.save(WALLPAPER_BACKUP_PATH)
+
+
+func _load_wallpaper_backup() -> void:
+	if not FileAccess.file_exists(WALLPAPER_BACKUP_PATH):
+		return
+	var cfg := ConfigFile.new()
+	if cfg.load(WALLPAPER_BACKUP_PATH) == OK:
+		_saved_wallpaper_path = String(cfg.get_value("recovery", "original_wallpaper", ""))
+
+
+func _clear_wallpaper_backup() -> void:
+	_saved_wallpaper_path = ""
+	if FileAccess.file_exists(WALLPAPER_BACKUP_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(WALLPAPER_BACKUP_PATH))
+
+
 func _resolve_to_os_image_path(path: String) -> String:
-	# If given a res:// resource, copy its decoded image to user:// so both editor and exported builds work.
 	if path.begins_with("res://"):
 		var tex := AssetLoader.load_background(path)
 		if tex != null:
@@ -127,11 +186,10 @@ func _resolve_to_os_image_path(path: String) -> String:
 	if FileAccess.file_exists(path):
 		return path
 
-	# Try relative to res://assets/images/ or res://assets/backgrounds/
 	for prefix: String in ["res://assets/images/", "res://assets/backgrounds/", "res://"]:
-		for ext: String in ["", ".png", ".jpg", ".jpeg"]:
+		for ext: String in ["", ".png", ".jpg", ".jpeg", ".webp"]:
 			var candidate: String = prefix + path + ext
-			if ResourceLoader.exists(candidate):
+			if ResourceLoader.exists(candidate) or FileAccess.file_exists(candidate):
 				return _resolve_to_os_image_path(candidate)
 	return ""
 

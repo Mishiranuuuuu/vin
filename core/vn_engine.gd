@@ -295,19 +295,35 @@ func prompt_choice(run_id: int, options: Array[String]) -> int:
 	return picked
 
 
+class _WaitHandle:
+	extends RefCounted
+	signal finished(completed: bool)
+	var _done := false
+
+	func complete(ok: bool) -> void:
+		if _done:
+			return
+		_done = true
+		finished.emit(ok)
+
+
 func wait_ms(run_id: int, duration_ms: int) -> bool:
 	if run_id != _run_id:
 		return false
 	if is_skipping() or duration_ms <= 0:
 		return true
+	var handle := _WaitHandle.new()
 	var timer := get_tree().create_timer(float(duration_ms) / 1000.0)
-	var done := {"flag": false}
-	var on_cancel := func(): done["flag"] = true
+	var on_timeout := func(): handle.complete(true)
+	var on_cancel := func(): handle.complete(false)
+	timer.timeout.connect(on_timeout, CONNECT_ONE_SHOT)
 	_run_cancelled.connect(on_cancel, CONNECT_ONE_SHOT)
-	await timer.timeout
+	var completed: bool = await handle.finished
+	if timer.timeout.is_connected(on_timeout):
+		timer.timeout.disconnect(on_timeout)
 	if _run_cancelled.is_connected(on_cancel):
 		_run_cancelled.disconnect(on_cancel)
-	return run_id == _run_id and not done["flag"]
+	return completed and run_id == _run_id
 
 
 # --- Save / Load / Force-Close ---
@@ -380,9 +396,15 @@ func stop_active_session() -> void:
 func force_close_window(run_id: int) -> void:
 	if run_id != _run_id or is_skipping():
 		return
+	if not SettingsManager.allow_os_effects:
+		push_warning("[VNEngine] force_close_window skipped (OS 4th-Wall Effects disabled in Settings).")
+		return
 	# Save at current_step + 1 so resuming jumps right past the force_close line!
 	SaveManager.save_shutdown(_build_save_dict(_current_step + 1))
 	WindowController.close_all_sub_windows()
+	# Restore desktop wallpaper safely if it was modified before forced exit
+	if MetaOS.has_wallpaper_backup():
+		MetaOS.restore_wallpaper()
 	if playing_in_subwindow:
 		_cancel_active_run()
 		AudioManager.stop_music()

@@ -5,7 +5,6 @@ extends Control
 
 const DEFAULT_PROJECT_PATH := "res://timelines/sakura_demo.vntl.json"
 const GAME_SCENE := preload("res://ui/main.tscn")
-const MAX_UNDO_STEPS := 40
 
 var project: Dictionary = {}
 var project_path: String = DEFAULT_PROJECT_PATH
@@ -15,8 +14,7 @@ var selected_clip_id: String = ""
 var safe_meta_preview: bool = true
 var dirty: bool = false
 
-var _undo_stack: Array[Dictionary] = []
-var _redo_stack: Array[Dictionary] = []
+var _history := ProjectHistory.new(40)
 var _play_window: Window = null
 var _auto_preview_playing: bool = false
 var _auto_preview_timer: float = 0.0
@@ -1034,42 +1032,20 @@ func _filter_bin_items(query: String) -> void:
 # --- Undo / Redo ---
 
 func _push_undo_snapshot() -> void:
-	_undo_stack.append({
-		"project": project.duplicate(true),
-		"seq": current_seq_name,
-		"beat": current_beat,
-		"sel": selected_clip_id,
-	})
-	if _undo_stack.size() > MAX_UNDO_STEPS:
-		_undo_stack.pop_front()
-	_redo_stack.clear()
+	_history.push_snapshot(project, current_seq_name, current_beat, selected_clip_id)
 	_update_undo_buttons()
 
 
 func _undo() -> void:
-	if _undo_stack.is_empty():
-		return
-	_redo_stack.append({
-		"project": project.duplicate(true),
-		"seq": current_seq_name,
-		"beat": current_beat,
-		"sel": selected_clip_id,
-	})
-	var snap: Dictionary = _undo_stack.pop_back()
-	_restore_snapshot(snap, "Undid last change")
+	var snap := _history.undo(project, current_seq_name, current_beat, selected_clip_id)
+	if not snap.is_empty():
+		_restore_snapshot(snap, "Undid last change")
 
 
 func _redo() -> void:
-	if _redo_stack.is_empty():
-		return
-	_undo_stack.append({
-		"project": project.duplicate(true),
-		"seq": current_seq_name,
-		"beat": current_beat,
-		"sel": selected_clip_id,
-	})
-	var snap: Dictionary = _redo_stack.pop_back()
-	_restore_snapshot(snap, "Redid change")
+	var snap := _history.redo(project, current_seq_name, current_beat, selected_clip_id)
+	if not snap.is_empty():
+		_restore_snapshot(snap, "Redid change")
 
 
 func _restore_snapshot(snap: Dictionary, msg: String) -> void:
@@ -1085,17 +1061,16 @@ func _restore_snapshot(snap: Dictionary, msg: String) -> void:
 
 func _update_undo_buttons() -> void:
 	if is_instance_valid(_undo_btn):
-		_undo_btn.disabled = _undo_stack.is_empty()
+		_undo_btn.disabled = not _history.can_undo()
 	if is_instance_valid(_redo_btn):
-		_redo_btn.disabled = _redo_stack.is_empty()
+		_redo_btn.disabled = not _history.can_redo()
 
 
 # --- Project & Sequence State ---
 
 func _load_project_into_ui(preferred_seq: String = "") -> void:
 	dirty = false
-	_undo_stack.clear()
-	_redo_stack.clear()
+	_history.clear()
 	_update_undo_buttons()
 
 	var seqs: Dictionary = project.get("sequences", {})
@@ -1720,12 +1695,16 @@ func _open_file_dialog(mode: String) -> void:
 
 func _on_file_dialog_selected(path: String) -> void:
 	if _file_dialog_mode == "open":
-		var loaded := TimelineData.load_from_file(path)
-		if not loaded.is_empty():
-			project = loaded
+		var res := TimelineData.load_from_file_validated(path)
+		if bool(res.get("ok", false)):
+			project = res["project"]
 			project_path = path
 			_load_project_into_ui("")
-			_status_label.text = "Loaded %s" % path.get_file()
+			var warns: Array = res.get("warnings", [])
+			_status_label.text = "Loaded %s%s" % [path.get_file(), " (%d warning(s))" % warns.size() if not warns.is_empty() else ""]
+		else:
+			var errs: Array = res.get("errors", ["Unknown error"])
+			_status_label.text = "Failed to open %s: %s" % [path.get_file(), String(errs[0])]
 	elif _file_dialog_mode == "save":
 		project_path = path if path.ends_with(".json") else path + ".vntl.json"
 		_save_project(false)

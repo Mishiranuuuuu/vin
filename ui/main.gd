@@ -665,6 +665,32 @@ func _build_settings_ui() -> void:
 	fs_row.add_child(fs_check)
 	vbox.add_child(fs_row)
 
+	var os_row := HBoxContainer.new()
+	os_row.add_theme_constant_override("separation", 16)
+	var os_lbl := Label.new()
+	os_lbl.text = "Allow OS 4th-Wall Effects"
+	os_lbl.tooltip_text = "Enable/disable desktop wallpaper changes, OS popups, notifications, browser links, and force-close"
+	os_lbl.custom_minimum_size = Vector2(280, 0)
+	os_row.add_child(os_lbl)
+	var os_check := CheckButton.new()
+	os_check.button_pressed = SettingsManager.allow_os_effects
+	os_check.toggled.connect(func(on: bool):
+		SettingsManager.allow_os_effects = on
+		SettingsManager.save_settings()
+	)
+	os_row.add_child(os_check)
+	vbox.add_child(os_row)
+
+	if MetaOS.has_wallpaper_backup():
+		var wp_btn := Button.new()
+		wp_btn.text = "Restore Original Desktop Wallpaper"
+		wp_btn.pressed.connect(func():
+			MetaOS.restore_wallpaper()
+			wp_btn.disabled = true
+			wp_btn.text = "Desktop Wallpaper Restored"
+		)
+		vbox.add_child(wp_btn)
+
 
 func _add_slider_row(parent: VBoxContainer, label_text: String, min_v: float, max_v: float, step_v: float, current_v: float, on_change: Callable) -> void:
 	var row := HBoxContainer.new()
