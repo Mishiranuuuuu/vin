@@ -1,0 +1,298 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://ui/main.gd" id="1_main_script"]
+[ext_resource type="Theme" path="res://assets/themes/visualbean_theme.tres" id="2_theme"]
+
+[sub_resource type="Gradient" id="Gradient_menu_bg"]
+colors = PackedColorArray(0.078, 0.078, 0.137, 1, 0.02, 0.02, 0.04, 1)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_menu_bg"]
+gradient = SubResource("Gradient_menu_bg")
+fill_from = Vector2(0.5, 0)
+fill_to = Vector2(0.5, 1)
+
+[node name="Main" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("2_theme")
+script = ExtResource("1_main_script")
+
+[node name="StageRoot" type="Control" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Backdrop" type="ColorRect" parent="StageRoot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.05, 0.05, 0.08, 1)
+
+[node name="Background" type="TextureRect" parent="StageRoot"]
+texture_filter = 4
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+expand_mode = 1
+stretch_mode = 6
+
+[node name="CharacterLayer" type="Control" parent="StageRoot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="ClickCatcher" type="Control" parent="StageRoot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="DialogPanel" type="PanelContainer" parent="StageRoot"]
+layout_mode = 0
+offset_left = 30.0
+offset_top = 515.0
+offset_right = 1250.0
+offset_bottom = 700.0
+theme_type_variation = &"DialogPanel"
+
+[node name="VBox" type="VBoxContainer" parent="StageRoot/DialogPanel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="NameLabel" type="Label" parent="StageRoot/DialogPanel/VBox"]
+layout_mode = 2
+theme_type_variation = &"NameLabel"
+text = "Sakura"
+
+[node name="DialogueText" type="RichTextLabel" parent="StageRoot/DialogPanel/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+bbcode_enabled = true
+scroll_active = false
+text = ""
+
+[node name="ContinueHint" type="Label" parent="StageRoot/DialogPanel"]
+visible = false
+layout_mode = 2
+size_flags_horizontal = 8
+size_flags_vertical = 8
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.82, 0.45, 0.9)
+theme_override_font_sizes/font_size = 16
+text = "▼"
+
+[node name="ChoiceOverlay" type="CenterContainer" parent="StageRoot"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_bottom = -200.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="ChoiceVBox" type="VBoxContainer" parent="StageRoot/ChoiceOverlay"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Toolbar" type="HBoxContainer" parent="StageRoot"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -520.0
+offset_top = 12.0
+offset_right = -14.0
+offset_bottom = 44.0
+grow_horizontal = 0
+alignment = 2
+theme_override_constants/separation = 8
+
+[node name="BtnAuto" type="Button" parent="StageRoot/Toolbar"]
+layout_mode = 2
+theme_type_variation = &"ToolbarButton"
+text = "Auto"
+
+[node name="BtnHistory" type="Button" parent="StageRoot/Toolbar"]
+layout_mode = 2
+theme_type_variation = &"ToolbarButton"
+text = "History"
+
+[node name="BtnSave" type="Button" parent="StageRoot/Toolbar"]
+layout_mode = 2
+theme_type_variation = &"ToolbarButton"
+text = "Save"
+
+[node name="BtnLoad" type="Button" parent="StageRoot/Toolbar"]
+layout_mode = 2
+theme_type_variation = &"ToolbarButton"
+text = "Load"
+
+[node name="BtnSettings" type="Button" parent="StageRoot/Toolbar"]
+layout_mode = 2
+theme_type_variation = &"ToolbarButton"
+text = "Settings"
+
+[node name="BtnMenu" type="Button" parent="StageRoot/Toolbar"]
+layout_mode = 2
+theme_type_variation = &"ToolbarButton"
+text = "Menu"
+
+[node name="MainMenu" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="MenuBG" type="TextureRect" parent="MainMenu"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+texture = SubResource("GradientTexture2D_menu_bg")
+expand_mode = 1
+
+[node name="Center" type="CenterContainer" parent="MainMenu"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="MainMenu/Center"]
+layout_mode = 2
+theme_override_constants/separation = 18
+
+[node name="TitleLabel" type="Label" parent="MainMenu/Center/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.86, 0.86, 1, 1)
+theme_override_font_sizes/font_size = 64
+text = "VisualBean"
+horizontal_alignment = 1
+
+[node name="SubtitleLabel" type="Label" parent="MainMenu/Center/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.66, 0.72, 0.88, 0.85)
+theme_override_font_sizes/font_size = 18
+text = "Godot 4 Rework  •  Fourth-Wall Visual Novel Engine"
+horizontal_alignment = 1
+
+[node name="Spacer" type="Control" parent="MainMenu/Center/VBox"]
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+
+[node name="ShutdownBanner" type="Label" parent="MainMenu/Center/VBox"]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.78, 0.39, 1)
+theme_override_font_sizes/font_size = 15
+text = "An interrupted session was auto-saved — click below to resume!"
+horizontal_alignment = 1
+
+[node name="BtnStart" type="Button" parent="MainMenu/Center/VBox"]
+custom_minimum_size = Vector2(340, 60)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_type_variation = &"MainMenuButton"
+text = "Start Game"
+
+[node name="BtnMenuLoad" type="Button" parent="MainMenu/Center/VBox"]
+custom_minimum_size = Vector2(340, 60)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_type_variation = &"MainMenuButton"
+text = "Load Game"
+
+[node name="BtnMenuSettings" type="Button" parent="MainMenu/Center/VBox"]
+custom_minimum_size = Vector2(340, 60)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_type_variation = &"MainMenuButton"
+text = "Settings"
+
+[node name="BtnQuit" type="Button" parent="MainMenu/Center/VBox"]
+custom_minimum_size = Vector2(340, 60)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_type_variation = &"MainMenuButton"
+text = "Quit"
+
+[node name="OverlayDimmer" type="ColorRect" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0, 0, 0, 0.62)
+
+[node name="Center" type="CenterContainer" parent="OverlayDimmer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="OverlayPanel" type="PanelContainer" parent="OverlayDimmer/Center"]
+custom_minimum_size = Vector2(760, 540)
+layout_mode = 2
+theme_type_variation = &"OverlayPanel"
+
+[node name="VBox" type="VBoxContainer" parent="OverlayDimmer/Center/OverlayPanel"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Header" type="HBoxContainer" parent="OverlayDimmer/Center/OverlayPanel/VBox"]
+layout_mode = 2
+
+[node name="OverlayTitle" type="Label" parent="OverlayDimmer/Center/OverlayPanel/VBox/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 28
+text = "Overlay"
+
+[node name="BtnClose" type="Button" parent="OverlayDimmer/Center/OverlayPanel/VBox/Header"]
+custom_minimum_size = Vector2(36, 36)
+layout_mode = 2
+theme_type_variation = &"CloseButton"
+text = "✕"
+
+[node name="Body" type="Control" parent="OverlayDimmer/Center/OverlayPanel/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="HintLabel" type="Label" parent="OverlayDimmer/Center/OverlayPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.72, 0.72, 0.78, 0.8)
+theme_override_font_sizes/font_size = 13
+text = ""
+horizontal_alignment = 1

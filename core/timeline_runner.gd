@@ -1,0 +1,425 @@
+class_name TimelineRunner
+extends VNScript
+## Executes a Vin Studio Timeline project dictionary inside the standard VNEngine runtime.
+## Supports sequences, choices, all VisualBean commands, variables, and custom GDScript hooks!
+
+var project: Dictionary = {}
+var start_sequence_override: String = ""
+var story_state: Dictionary = {}
+
+
+func _init(project_data: Dictionary = {}, start_seq: String = "") -> void:
+	project = project_data.duplicate(true)
+	start_sequence_override = start_seq
+
+
+func run() -> void:
+	if project.is_empty():
+		await narrator("Timeline project is empty.")
+		return
+
+	var sequences: Dictionary = project.get("sequences", {})
+	var current_seq_name: String = start_sequence_override if not start_sequence_override.is_empty() else String(project.get("start_sequence", "intro"))
+	if not sequences.has(current_seq_name) and not sequences.is_empty():
+		current_seq_name = String(sequences.keys()[0])
+
+	while not current_seq_name.is_empty() and sequences.has(current_seq_name) and not is_aborted():
+		var next_seq := await _run_sequence(sequences[current_seq_name])
+		current_seq_name = next_seq
+
+
+func _run_sequence(seq: Dictionary) -> String:
+	var clips: Array = seq.get("clips", [])
+	if clips.is_empty():
+		return ""
+
+	# Group starting clips by sequence index and compute full executable range (including spans)
+	var starts_at: Dictionary = {}
+	for clip in clips:
+		var b := int(clip.get("beat", 0))
+		if not starts_at.has(b):
+			starts_at[b] = []
+		starts_at[b].append(clip)
+
+	var max_beat := TimelineEvaluator.get_max_executable_seq(clips)
+	var open_sub_windows: Dictionary = {} # id -> true
+	var stretched_fullscreen_active := false
+	var stretched_wallpaper_active := false
+
+	for beat in range(max_beat + 1):
+		if is_aborted():
+			return ""
+
+		# 1. Auto-cleanup for stretched (span > 1) stateful meta clips that just ended at `beat`
+		for c in clips:
+			var span := TimelineEvaluator.get_clip_span(c)
+			if span <= 1:
+				continue
+			if int(c.get("beat", 0)) + span != beat:
+				continue
+			var k := String(c.get("kind", ""))
+			var p: Dictionary = c.get("params", {})
+			match k:
+				"create_sub_window":
+					var sid := String(p.get("id", "sub_1"))
+					if open_sub_windows.has(sid) and not _has_active_subwin_at(clips, sid, beat):
+						close_sub_window(sid)
+						open_sub_windows.erase(sid)
+				"window_fullscreen":
+					if bool(p.get("enabled", false)) and stretched_fullscreen_active:
+						window_fullscreen(false)
+						stretched_fullscreen_active = false
+				"change_wallpaper":
+					if stretched_wallpaper_active:
+						restore_wallpaper()
+						stretched_wallpaper_active = false
+
+		# 2. Sort clips starting on `beat` in canonical priority order
+		var starting_here: Array = TimelineEvaluator.sort_clips_by_priority(starts_at.get(beat, []))
+		var starting_kinds: Dictionary = {}
+		var setup_clips: Array = []
+		var transform_clips: Array = []
+		var blocking_clips: Array = []
+
+		for c in starting_here:
+			var k := String(c.get("kind", ""))
+			starting_kinds[k] = true
+			if TimelineEvaluator.is_blocking(k):
+				blocking_clips.append(c)
+			elif k in ["move_char", "scale_char"]:
+				transform_clips.append(c)
+			else:
+				setup_clips.append(c)
+
+		# Track stateful stretched meta clips
+		for c in setup_clips:
+			var k := String(c.get("kind", ""))
+			var p: Dictionary = c.get("params", {})
+			var sp := TimelineEvaluator.get_clip_span(c)
+			if k == "create_sub_window":
+				open_sub_windows[String(p.get("id", "sub_1"))] = true
+			elif k == "close_sub_window":
+				open_sub_windows.erase(String(p.get("id", "clone_win")))
+			elif k == "window_fullscreen":
+				stretched_fullscreen_active = bool(p.get("enabled", false)) and sp > 1
+			elif k == "change_wallpaper":
+				stretched_wallpaper_active = sp > 1
+			elif k == "restore_wallpaper":
+				stretched_wallpaper_active = false
+
+		# 3. Execute non-transform setup clips starting on `beat`
+		for c in setup_clips:
+			if is_aborted():
+				return ""
+			var hook_jump := await _execute_clip(c)
+			if not hook_jump.is_empty():
+				return hook_jump
+
+		# 4. Enforce CONTINUING spanning clips (start < beat < start + span) across ALL tracks!
+		var continuing: Array = []
+		for c in clips:
+			if TimelineEvaluator.is_clip_continuing_at(c, beat):
+				continuing.append(c)
+		continuing = TimelineEvaluator.sort_clips_by_start(continuing)
+
+		# 4a. Background cutaway-restore
+		if not starting_kinds.has("scene"):
+			var top_bg := TimelineEvaluator._latest_of_kind(continuing, "scene")
+			if not top_bg.is_empty():
+				var want_bg := String(top_bg.get("params", {}).get("background", ""))
+				if want_bg != _engine.current_background:
+					scene(want_bg)
+
+		# 4b. Dialog box position span hold
+		if not starting_kinds.has("dialog_slide") and not starting_kinds.has("dialog_reset"):
+			var top_dlg := TimelineEvaluator._latest_of_kinds(continuing, ["dialog_slide", "dialog_reset"])
+			if not top_dlg.is_empty():
+				if String(top_dlg.get("kind", "")) == "dialog_reset":
+					if _engine.custom_dialog_pos != null:
+						dialog_reset()
+				else:
+					var dp: Dictionary = top_dlg.get("params", {})
+					dialog_pos(float(dp.get("x", 100.0)), float(dp.get("y", 100.0)))
+
+		# 4c. Character spanning hide / move / scale holds (instant hold, no re-tween)
+		for c in continuing:
+			var k := String(c.get("kind", ""))
+			var p: Dictionary = c.get("params", {})
+			match k:
+				"hide_char":
+					var cn := String(p.get("character", ""))
+					if not TimelineEvaluator._has_clip_for_char_at(starting_here, "show_char", cn):
+						hide_char(cn)
+				"move_char":
+					var cn := String(p.get("character", "Sakura"))
+					if not TimelineEvaluator._has_clip_for_char_at(starting_here, "move_char", cn):
+						move_char(cn, float(p.get("x", 100.0)), float(p.get("y", 50.0)), 0, "LINEAR")
+				"scale_char":
+					var cn := String(p.get("character", "Sakura"))
+					if not TimelineEvaluator._has_clip_for_char_at(starting_here, "scale_char", cn):
+						scale_char(cn, float(p.get("scale", 1.0)), 0, "LINEAR")
+
+		# 4d. Audio cutaway-restore (AudioManager ignores if same track is already playing)
+		if not starting_kinds.has("play_music") and not starting_kinds.has("stop_music"):
+			var top_audio := TimelineEvaluator._latest_of_kinds(continuing, ["play_music", "stop_music"])
+			if not top_audio.is_empty():
+				if String(top_audio.get("kind", "")) == "stop_music":
+					stop_music()
+				else:
+					var ap: Dictionary = top_audio.get("params", {})
+					play_music(String(ap.get("track", "")), bool(ap.get("loop", true)))
+
+		# 4e. Window title cutaway-restore, window position/size holds, then shake continuation
+		if not starting_kinds.has("window_title"):
+			var top_title := TimelineEvaluator._latest_of_kind(continuing, "window_title")
+			if not top_title.is_empty():
+				var want_title := String(top_title.get("params", {}).get("title", ""))
+				if want_title != WindowController.get_title():
+					window_title(want_title)
+		if not starting_kinds.has("window_slide") and not starting_kinds.has("window_center"):
+			var top_wpos := TimelineEvaluator._latest_of_kind(continuing, "window_slide")
+			if not top_wpos.is_empty():
+				var wp: Dictionary = top_wpos.get("params", {})
+				var want_pos := Vector2i(int(wp.get("x", 100)), int(wp.get("y", 100)))
+				if WindowController.get_window_position() != want_pos:
+					window_move(want_pos.x, want_pos.y)
+		if not starting_kinds.has("resize_window"):
+			var top_wsz := TimelineEvaluator._latest_of_kind(continuing, "resize_window")
+			if not top_wsz.is_empty():
+				var wz: Dictionary = top_wsz.get("params", {})
+				var want_sz := Vector2i(int(wz.get("width", 1280)), int(wz.get("height", 720)))
+				if WindowController.get_window_size() != want_sz:
+					resize_window(want_sz.x, want_sz.y, 0, "LINEAR")
+		if not starting_kinds.has("window_shake"):
+			var top_shake := TimelineEvaluator._latest_of_kind(continuing, "window_shake")
+			if not top_shake.is_empty():
+				var sp: Dictionary = top_shake.get("params", {})
+				window_shake(int(sp.get("intensity", 14)), int(sp.get("duration_ms", 500)))
+
+		# 4f. Spanning variable holds
+		for c in continuing:
+			if String(c.get("kind", "")) == "set_var":
+				var key := String(c.get("params", {}).get("key", ""))
+				if not TimelineEvaluator._has_var_at(starting_here, key):
+					story_state[key] = c.get("params", {}).get("value", "")
+
+		# 5. Execute newly starting move_char / scale_char clips (with smooth tween animation!)
+		for c in transform_clips:
+			if is_aborted():
+				return ""
+			await _execute_clip(c)
+
+		# 6. Execute blocking Dialogue / Choice / Jump / Wait clips (or hold a spanning Say/Narrator!)
+		if not blocking_clips.is_empty():
+			for c in blocking_clips:
+				if is_aborted():
+					return ""
+				var jump_target := await _execute_clip(c)
+				if not jump_target.is_empty():
+					return jump_target
+		else:
+			var cont_choice := TimelineEvaluator._latest_of_kind(continuing, "choice")
+			if not cont_choice.is_empty():
+				var jump_target := await _execute_clip(cont_choice)
+				if not jump_target.is_empty():
+					return jump_target
+			else:
+				var cont_dlg := TimelineEvaluator._latest_of_kinds(continuing, ["say", "narrator"])
+				if not cont_dlg.is_empty():
+					await _execute_clip(cont_dlg)
+
+	return ""
+
+
+func _has_active_subwin_at(clips: Array, sid: String, beat: int) -> bool:
+	return TimelineEvaluator._has_later_clip(clips, "create_sub_window", sid, beat)
+
+
+func _execute_clip(clip: Dictionary) -> String:
+	var kind := String(clip.get("kind", ""))
+	var p: Dictionary = clip.get("params", {})
+	var enter_ms := TimelineData.get_enter_ms(clip)
+	var dur_ms := TimelineData.get_duration_ms(clip)
+	var exit_ms := TimelineData.get_exit_ms(clip)
+
+	# Non-blocking clips with Enter delay schedule asynchronously without freezing parallel cues!
+	if enter_ms > 0 and not TimelineEvaluator.is_blocking(kind) and kind != "call_script":
+		_run_delayed_clip(clip, enter_ms)
+		return ""
+
+	if enter_ms > 0:
+		if not await sleep(enter_ms):
+			return ""
+
+	var jump_res := await _execute_clip_now(kind, p, dur_ms)
+
+	if exit_ms > 0 and not is_aborted() and not is_skipping():
+		await sleep(exit_ms)
+
+	return jump_res
+
+
+func _run_delayed_clip(clip: Dictionary, delay_ms: int) -> void:
+	if is_skipping():
+		await _execute_clip_now(String(clip.get("kind", "")), clip.get("params", {}), TimelineData.get_duration_ms(clip))
+		return
+	if not await sleep(delay_ms):
+		return
+	if is_aborted():
+		return
+	await _execute_clip_now(String(clip.get("kind", "")), clip.get("params", {}), TimelineData.get_duration_ms(clip))
+
+
+func _execute_clip_now(kind: String, p: Dictionary, dur_ms: int) -> String:
+	match kind:
+		"say":
+			await say(String(p.get("speaker", "")), String(p.get("text", "")))
+		"narrator":
+			await narrator(String(p.get("text", "")))
+		"choice":
+			var opts: Array = p.get("options", [])
+			var labels: Array[String] = []
+			for o in opts:
+				labels.append(String(o.get("label", "Option")))
+			if not labels.is_empty():
+				var picked := await menu(labels)
+				if picked >= 0 and picked < opts.size():
+					var target := String(opts[picked].get("target", ""))
+					if not target.is_empty():
+						return target
+		"jump":
+			return String(p.get("target", ""))
+		"wait":
+			await sleep(dur_ms if dur_ms > 0 else int(p.get("duration_ms", 500)))
+
+		"show_char":
+			var x := float(p.get("x", -1.0))
+			var y := float(p.get("y", -1.0))
+			var sc := float(p.get("scale", -1.0))
+			show_char(String(p.get("character", "Sakura")), String(p.get("image", "")), x, y, sc)
+		"move_char":
+			move_char(
+				String(p.get("character", "Sakura")),
+				float(p.get("x", 100.0)),
+				float(p.get("y", 50.0)),
+				dur_ms,
+				String(p.get("easing", "EASE_IN_OUT_CUBIC"))
+			)
+		"scale_char":
+			scale_char(
+				String(p.get("character", "Sakura")),
+				float(p.get("scale", 1.0)),
+				dur_ms,
+				String(p.get("easing", "EASE_IN_OUT_CUBIC"))
+			)
+		"hide_char":
+			hide_char(String(p.get("character", "Sakura")))
+
+		"scene":
+			scene(String(p.get("background", "")))
+		"dialog_slide":
+			dialog_slide(
+				float(p.get("x", 100.0)),
+				float(p.get("y", 100.0)),
+				dur_ms,
+				String(p.get("easing", "EASE_OUT_CUBIC"))
+			)
+		"dialog_reset":
+			dialog_reset()
+
+		"window_title":
+			window_title(String(p.get("title", "Vin")))
+		"window_shake":
+			window_shake(int(p.get("intensity", 14)), dur_ms if dur_ms > 0 else 500)
+		"window_slide":
+			window_slide(
+				int(p.get("x", 100)),
+				int(p.get("y", 100)),
+				dur_ms,
+				String(p.get("easing", "EASE_IN_OUT_CUBIC"))
+			)
+		"window_center":
+			window_center(dur_ms, String(p.get("easing", "EASE_OUT_BOUNCE")))
+		"resize_window":
+			var w := int(p.get("width", 1280))
+			var h := int(p.get("height", 720))
+			var ease_name := String(p.get("easing", "EASE_IN_OUT_CUBIC"))
+			if bool(p.get("centered", true)):
+				resize_window_centered(w, h, dur_ms, ease_name)
+			else:
+				resize_window(w, h, dur_ms, ease_name)
+		"window_fullscreen":
+			window_fullscreen(bool(p.get("enabled", false)))
+
+		"create_sub_window":
+			var sub_id := String(p.get("id", "sub_1"))
+			create_sub_window(sub_id, String(p.get("title", "SubWindow")), int(p.get("width", 640)), int(p.get("height", 360)))
+			sub_window_pos(sub_id, int(p.get("x", 40)), int(p.get("y", 60)))
+			var bg := String(p.get("bg", ""))
+			if not bg.is_empty():
+				sub_window_bg(sub_id, bg)
+			var cname := String(p.get("char_name", ""))
+			var cimg := String(p.get("char_image", ""))
+			if not cname.is_empty() and not cimg.is_empty():
+				show_in_sub_window(sub_id, cname, cimg, float(p.get("char_x", 80.0)), float(p.get("char_y", 10.0)), float(p.get("char_scale", 0.85)))
+		"sub_window_say":
+			sub_window_say(String(p.get("id", "clone_win")), String(p.get("speaker", "")), String(p.get("text", "")))
+		"sub_window_move_char":
+			var sid := String(p.get("id", "clone_win"))
+			var cn := String(p.get("char_name", "Clone"))
+			move_in_sub_window(sid, cn, float(p.get("x", 300.0)), float(p.get("y", 10.0)))
+			var ci := String(p.get("char_image", ""))
+			if not ci.is_empty():
+				show_in_sub_window(sid, cn, ci, float(p.get("x", 300.0)), float(p.get("y", 10.0)), 0.85)
+		"close_sub_window":
+			close_sub_window(String(p.get("id", "clone_win")))
+
+		"fake_error":
+			fake_error(String(p.get("title", "Warning")), String(p.get("message", "")))
+		"notify":
+			notify(String(p.get("title", "Vin")), String(p.get("message", "")))
+		"open_web":
+			open_web(String(p.get("url", "")))
+		"change_wallpaper":
+			change_wallpaper(String(p.get("image", "")))
+		"restore_wallpaper":
+			restore_wallpaper()
+		"force_close_window":
+			force_close_window()
+
+		"play_music":
+			play_music(String(p.get("track", "")), bool(p.get("loop", true)))
+		"stop_music":
+			stop_music()
+		"play_sound":
+			play_sound(String(p.get("sound", "")))
+
+		"set_var":
+			story_state[String(p.get("key", ""))] = p.get("value", "")
+		"call_script":
+			var next_jump := await _invoke_script_hook(
+				String(p.get("script_path", "")),
+				String(p.get("method", "")),
+				String(p.get("arg", ""))
+			)
+			if not next_jump.is_empty():
+				return next_jump
+
+	return ""
+
+
+func _invoke_script_hook(script_path: String, method_name: String, arg: String) -> String:
+	if script_path.is_empty() or method_name.is_empty():
+		return ""
+	if not ResourceLoader.exists(script_path):
+		push_warning("[TimelineRunner] Script hook not found: %s" % script_path)
+		return ""
+	var scr := load(script_path) as Script
+	if scr == null:
+		return ""
+	var inst = scr.new()
+	if not inst.has_method(method_name):
+		push_warning("[TimelineRunner] Method '%s' not found on %s" % [method_name, script_path])
+		return ""
+	var result = await inst.call(method_name, self, story_state, arg)
+	return String(result) if result is String else ""

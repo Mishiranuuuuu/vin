@@ -1,0 +1,1250 @@
+{
+	"sequences": {
+		"character_demo": {
+			"clips": [
+				{
+					"beat": 0.0,
+					"id": "ch_s0",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_smug",
+						"scale": 0.8,
+						"x": 100.0,
+						"y": 50.0
+					},
+					"span": 1.0,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 0.0,
+					"id": "ch_d0",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Let's test character expressions, tweens, and a GDScript montage!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 1.0,
+					"id": "ch_sc1",
+					"kind": "call_script",
+					"params": {
+						"arg": "",
+						"method": "expression_montage",
+						"script_path": "res://stories/custom_hooks.gd"
+					},
+					"span": 1.0,
+					"track": "script"
+				},
+				{
+					"beat": 1.0,
+					"id": "ch_d1",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "That rapid expression loop ran from custom_hooks.gd right on Beat 1!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 2.0,
+					"id": "ch_m2",
+					"kind": "move_char",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 800.0,
+						"easing": "EASE_IN_OUT_CUBIC",
+						"x": 520.0,
+						"y": 50.0
+					},
+					"span": 1.0,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 2.0,
+					"id": "ch_d2",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Sliding smoothly across the stage!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 3.0,
+					"id": "ch_m3",
+					"kind": "move_char",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 800.0,
+						"easing": "EASE_OUT_BOUNCE",
+						"x": 100.0,
+						"y": 50.0
+					},
+					"span": 1.0,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 3.0,
+					"id": "ch_d3",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Bouncing right back with EASE_OUT_BOUNCE!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 4.0,
+					"id": "ch_sc4",
+					"kind": "scale_char",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 500.0,
+						"easing": "EASE_OUT_ELASTIC",
+						"scale": 1.2
+					},
+					"span": 1.0,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 4.0,
+					"id": "ch_ex4",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_surprised",
+						"scale": -1.0,
+						"x": -1.0,
+						"y": -1.0
+					},
+					"span": 1.0,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 4.0,
+					"id": "ch_d4",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Whoa! Elastic zoom-in!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 5.0,
+					"id": "ch_sc5",
+					"kind": "scale_char",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 500.0,
+						"easing": "EASE_IN_OUT_CUBIC",
+						"scale": 0.8
+					},
+					"span": 1.0,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 5.0,
+					"id": "ch_d5",
+					"kind": "jump",
+					"params": {
+						"target": "intro"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				}
+			],
+			"tracks": [
+				{
+					"color": "#4f86f7",
+					"id": "dialogue",
+					"name": "Dialogue",
+					"type": "dialogue"
+				},
+				{
+					"color": "#f472b6",
+					"id": "char_sakura",
+					"name": "Sakura",
+					"type": "character"
+				},
+				{
+					"color": "#34d399",
+					"id": "bg",
+					"name": "Background & UI",
+					"type": "background"
+				},
+				{
+					"color": "#f59e0b",
+					"id": "meta",
+					"name": "Window / 4th Wall",
+					"type": "meta"
+				},
+				{
+					"color": "#a78bfa",
+					"id": "audio",
+					"name": "Audio",
+					"type": "audio"
+				},
+				{
+					"color": "#38bdf8",
+					"id": "script",
+					"name": "Script Hooks",
+					"type": "script"
+				}
+			]
+		},
+		"ending": {
+			"clips": [
+				{
+					"beat": 0.0,
+					"id": "e_c0",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_happy",
+						"scale": 0.8,
+						"x": 100.0,
+						"y": 50.0
+					},
+					"span": 1.0,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 0.0,
+					"id": "e_d0",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Thanks for trying Vin Studio! Go build something wild!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 1.0,
+					"id": "e_m1",
+					"kind": "move_char",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 900.0,
+						"easing": "EASE_IN_CUBIC",
+						"x": 1350.0,
+						"y": 50.0
+					},
+					"span": 1.0,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 1.0,
+					"id": "e_d1",
+					"kind": "narrator",
+					"params": {
+						"text": "~ THE END ~"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 2.0,
+					"id": "e_a2",
+					"kind": "stop_music",
+					"params": {},
+					"span": 1.0,
+					"track": "audio"
+				}
+			],
+			"tracks": [
+				{
+					"color": "#4f86f7",
+					"id": "dialogue",
+					"name": "Dialogue",
+					"type": "dialogue"
+				},
+				{
+					"color": "#f472b6",
+					"id": "char_sakura",
+					"name": "Sakura",
+					"type": "character"
+				},
+				{
+					"color": "#34d399",
+					"id": "bg",
+					"name": "Background & UI",
+					"type": "background"
+				},
+				{
+					"color": "#f59e0b",
+					"id": "meta",
+					"name": "Window / 4th Wall",
+					"type": "meta"
+				},
+				{
+					"color": "#a78bfa",
+					"id": "audio",
+					"name": "Audio",
+					"type": "audio"
+				},
+				{
+					"color": "#38bdf8",
+					"id": "script",
+					"name": "Script Hooks",
+					"type": "script"
+				}
+			]
+		},
+		"force_close_test": {
+			"clips": [
+				{
+					"beat": 0.0,
+					"id": "fc_c0",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_scared",
+						"scale": 0.8,
+						"x": 100.0,
+						"y": 50.0
+					},
+					"span": 1.0,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 0.0,
+					"id": "fc_d0",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Closing the game in 3... 2... 1... (Click 'Resume Interrupted Session' when you reopen!)"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 1.0,
+					"id": "fc_m1",
+					"kind": "force_close_window",
+					"params": {},
+					"span": 1.0,
+					"track": "meta"
+				},
+				{
+					"beat": 1.0,
+					"id": "fc_d1",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Ah! You're back! That seamless auto-resume works on timelines too!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 2.0,
+					"id": "fc_j2",
+					"kind": "jump",
+					"params": {
+						"target": "intro"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				}
+			],
+			"tracks": [
+				{
+					"color": "#4f86f7",
+					"id": "dialogue",
+					"name": "Dialogue",
+					"type": "dialogue"
+				},
+				{
+					"color": "#f472b6",
+					"id": "char_sakura",
+					"name": "Sakura",
+					"type": "character"
+				},
+				{
+					"color": "#34d399",
+					"id": "bg",
+					"name": "Background & UI",
+					"type": "background"
+				},
+				{
+					"color": "#f59e0b",
+					"id": "meta",
+					"name": "Window / 4th Wall",
+					"type": "meta"
+				},
+				{
+					"color": "#a78bfa",
+					"id": "audio",
+					"name": "Audio",
+					"type": "audio"
+				},
+				{
+					"color": "#38bdf8",
+					"id": "script",
+					"name": "Script Hooks",
+					"type": "script"
+				}
+			]
+		},
+		"intro": {
+			"clips": [
+				{
+					"beat": 0.0,
+					"id": "i_bg0",
+					"kind": "scene",
+					"params": {
+						"background": "council"
+					},
+					"span": 6.0,
+					"track": "bg"
+				},
+				{
+					"beat": 0.0,
+					"id": "i_bgm0",
+					"kind": "play_music",
+					"params": {
+						"loop": true,
+						"track": "Beautiful Day"
+					},
+					"span": 1,
+					"track": "audio"
+				},
+				{
+					"beat": 0.0,
+					"id": "i_wt0",
+					"kind": "window_title",
+					"params": {
+						"title": "Vin Studio - Demo Showcase"
+					},
+					"span": 1.0,
+					"track": "meta"
+				},
+				{
+					"beat": 0.0,
+					"id": "i_d0",
+					"kind": "narrator",
+					"params": {
+						"text": "Welcome to [color=#ffd166]Vin Studio[/color] — a video-editor style Visual Novel engine!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 1.0,
+					"id": "i_c1",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_neutral",
+						"scale": 0.8,
+						"x": -350.0,
+						"y": 50.0
+					},
+					"span": 1.0,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 1.0,
+					"id": "i_m1",
+					"kind": "move_char",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 900.0,
+						"easing": "EASE_OUT_CUBIC",
+						"x": 44.0,
+						"y": 95.0
+					},
+					"span": 1.0,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 1.0,
+					"id": "i_d1",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Hello there! My name is Sakura — try dragging me right on the Studio canvas!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 2.0,
+					"id": "i_c2",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_happy",
+						"scale": 0.8,
+						"x": 100.0,
+						"y": 50.0
+					},
+					"span": 1.0,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 2.0,
+					"id": "i_d2",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Every beat on the timeline can mix dialogue, [wave amp=30.0 freq=6.0]animations[/wave], fourth-wall FX, and GDScript hooks!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 3.0,
+					"id": "i_c3",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_smile",
+						"scale": 0.8,
+						"x": 100.0,
+						"y": 50.0
+					},
+					"span": 1.0,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 3.0,
+					"id": "i_d3",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Pick a demo sequence to explore!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 4.0,
+					"id": "i_ch4",
+					"kind": "choice",
+					"params": {
+						"options": [
+							{
+								"label": "Character Movement, Scale & Script Montage",
+								"target": "character_demo"
+							},
+							{
+								"label": "Window Shake, Slide & Dialog Effects",
+								"target": "window_demo"
+							},
+							{
+								"label": "Sub-Window Clone (Multi-Window)",
+								"target": "subwindow_demo"
+							},
+							{
+								"label": "4th Wall OS Tricks (Popup, Notify, Wallpaper, Force Close)",
+								"target": "system_demo"
+							},
+							{
+								"label": "Kinetic Text & Custom Script Hook",
+								"target": "kinetic_demo"
+							},
+							{
+								"label": "End Demo",
+								"target": "ending"
+							}
+						]
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 1.0,
+					"id": "clip_461274_3",
+					"kind": "scale_char",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 500.0,
+						"easing": "EASE_OUT_ELASTIC",
+						"scale": 1.2
+					},
+					"span": 3.0,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 0,
+					"id": "clip_316194_2",
+					"kind": "window_center",
+					"params": {
+						"duration_ms": 800,
+						"easing": "EASE_IN_OUT_CUBIC"
+					},
+					"span": 1,
+					"track": "meta"
+				}
+			],
+			"tracks": [
+				{
+					"color": "#4f86f7",
+					"id": "dialogue",
+					"name": "Dialogue",
+					"type": "dialogue"
+				},
+				{
+					"color": "#f472b6",
+					"id": "char_sakura",
+					"name": "Sakura",
+					"type": "character"
+				},
+				{
+					"color": "#34d399",
+					"id": "bg",
+					"name": "Background & UI",
+					"type": "background"
+				},
+				{
+					"color": "#f59e0b",
+					"id": "meta",
+					"name": "Window / 4th Wall",
+					"type": "meta"
+				},
+				{
+					"color": "#a78bfa",
+					"id": "audio",
+					"name": "Audio",
+					"type": "audio"
+				},
+				{
+					"color": "#38bdf8",
+					"id": "script",
+					"name": "Script Hooks",
+					"type": "script"
+				}
+			]
+		},
+		"kinetic_demo": {
+			"clips": [
+				{
+					"beat": 0.0,
+					"id": "k_d0",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "This is [shake rate=20.0 level=7]shaking[/shake], [wave amp=35.0 freq=6.0]waving[/wave], [color=#ff4444]colored[/color], and [rainbow]rainbow[/rainbow]!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 1.0,
+					"id": "k_sc1",
+					"kind": "call_script",
+					"params": {
+						"arg": "from_timeline",
+						"method": "example_hook",
+						"script_path": "res://stories/custom_hooks.gd"
+					},
+					"span": 1.0,
+					"track": "script"
+				},
+				{
+					"beat": 2.0,
+					"id": "k_j2",
+					"kind": "jump",
+					"params": {
+						"target": "intro"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				}
+			],
+			"tracks": [
+				{
+					"color": "#4f86f7",
+					"id": "dialogue",
+					"name": "Dialogue",
+					"type": "dialogue"
+				},
+				{
+					"color": "#f472b6",
+					"id": "char_sakura",
+					"name": "Sakura",
+					"type": "character"
+				},
+				{
+					"color": "#34d399",
+					"id": "bg",
+					"name": "Background & UI",
+					"type": "background"
+				},
+				{
+					"color": "#f59e0b",
+					"id": "meta",
+					"name": "Window / 4th Wall",
+					"type": "meta"
+				},
+				{
+					"color": "#a78bfa",
+					"id": "audio",
+					"name": "Audio",
+					"type": "audio"
+				},
+				{
+					"color": "#38bdf8",
+					"id": "script",
+					"name": "Script Hooks",
+					"type": "script"
+				}
+			]
+		},
+		"subwindow_demo": {
+			"clips": [
+				{
+					"beat": 0.0,
+					"id": "sw_m0",
+					"kind": "create_sub_window",
+					"params": {
+						"bg": "council",
+						"char_image": "demo_girl_happy",
+						"char_name": "Clone",
+						"char_scale": 0.85,
+						"char_x": 80.0,
+						"char_y": 10.0,
+						"height": 360.0,
+						"id": "clone_win",
+						"title": "Sakura's Clone",
+						"width": 640.0,
+						"x": 40.0,
+						"y": 60.0
+					},
+					"span": 1.0,
+					"track": "meta"
+				},
+				{
+					"beat": 0.0,
+					"id": "sw_d0",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "I spawned a clone inside a brand-new floating OS window!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 1.0,
+					"id": "sw_m1",
+					"kind": "sub_window_say",
+					"params": {
+						"id": "clone_win",
+						"speaker": "Clone",
+						"text": "Hi! I'm talking independently in my own window!"
+					},
+					"span": 1.0,
+					"track": "meta"
+				},
+				{
+					"beat": 1.0,
+					"id": "sw_d1",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Look — she has her own dialogue box and stage!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 2.0,
+					"id": "sw_m2",
+					"kind": "sub_window_move_char",
+					"params": {
+						"char_image": "demo_girl_smug",
+						"char_name": "Clone",
+						"id": "clone_win",
+						"x": 320.0,
+						"y": 10.0
+					},
+					"span": 1.0,
+					"track": "meta"
+				},
+				{
+					"beat": 2.0,
+					"id": "sw_d2",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "She can move and change expressions independently too."
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 3.0,
+					"id": "sw_m3",
+					"kind": "close_sub_window",
+					"params": {
+						"id": "clone_win"
+					},
+					"span": 1.0,
+					"track": "meta"
+				},
+				{
+					"beat": 3.0,
+					"id": "sw_d3",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Bye bye clone!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 4.0,
+					"id": "sw_j4",
+					"kind": "jump",
+					"params": {
+						"target": "intro"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				}
+			],
+			"tracks": [
+				{
+					"color": "#4f86f7",
+					"id": "dialogue",
+					"name": "Dialogue",
+					"type": "dialogue"
+				},
+				{
+					"color": "#f472b6",
+					"id": "char_sakura",
+					"name": "Sakura",
+					"type": "character"
+				},
+				{
+					"color": "#34d399",
+					"id": "bg",
+					"name": "Background & UI",
+					"type": "background"
+				},
+				{
+					"color": "#f59e0b",
+					"id": "meta",
+					"name": "Window / 4th Wall",
+					"type": "meta"
+				},
+				{
+					"color": "#a78bfa",
+					"id": "audio",
+					"name": "Audio",
+					"type": "audio"
+				},
+				{
+					"color": "#38bdf8",
+					"id": "script",
+					"name": "Script Hooks",
+					"type": "script"
+				}
+			]
+		},
+		"system_demo": {
+			"clips": [
+				{
+					"beat": 0.0,
+					"id": "sys_m0",
+					"kind": "fake_error",
+					"params": {
+						"message": "Native OS error popup triggered straight from a timeline clip!",
+						"title": "System Warning"
+					},
+					"span": 1.0,
+					"track": "meta"
+				},
+				{
+					"beat": 0.0,
+					"id": "sys_d0",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Native OS error popups are just a clip on the Window / 4th Wall track!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 1.0,
+					"id": "sys_m1",
+					"kind": "notify",
+					"params": {
+						"message": "Hello from Sakura via Windows notification!",
+						"title": "Vin Studio"
+					},
+					"span": 1.0,
+					"track": "meta"
+				},
+				{
+					"beat": 1.0,
+					"id": "sys_d1",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "I just sent a system notification too! Want to test Wallpaper or Force Close?"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 2.0,
+					"id": "sys_ch2",
+					"kind": "choice",
+					"params": {
+						"options": [
+							{
+								"label": "Change Wallpaper (and restore it right after)",
+								"target": "wallpaper_test"
+							},
+							{
+								"label": "Force Close Game (auto-saves so you can resume!)",
+								"target": "force_close_test"
+							},
+							{
+								"label": "Back to Menu",
+								"target": "intro"
+							}
+						]
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				}
+			],
+			"tracks": [
+				{
+					"color": "#4f86f7",
+					"id": "dialogue",
+					"name": "Dialogue",
+					"type": "dialogue"
+				},
+				{
+					"color": "#f472b6",
+					"id": "char_sakura",
+					"name": "Sakura",
+					"type": "character"
+				},
+				{
+					"color": "#34d399",
+					"id": "bg",
+					"name": "Background & UI",
+					"type": "background"
+				},
+				{
+					"color": "#f59e0b",
+					"id": "meta",
+					"name": "Window / 4th Wall",
+					"type": "meta"
+				},
+				{
+					"color": "#a78bfa",
+					"id": "audio",
+					"name": "Audio",
+					"type": "audio"
+				},
+				{
+					"color": "#38bdf8",
+					"id": "script",
+					"name": "Script Hooks",
+					"type": "script"
+				}
+			]
+		},
+		"wallpaper_test": {
+			"clips": [
+				{
+					"beat": 0.0,
+					"id": "wp_m0",
+					"kind": "change_wallpaper",
+					"params": {
+						"image": "res://assets/images/Windows10.png"
+					},
+					"span": 1.0,
+					"track": "meta"
+				},
+				{
+					"beat": 0.0,
+					"id": "wp_d0",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Check your desktop! I changed your wallpaper!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 1.0,
+					"id": "wp_m1",
+					"kind": "restore_wallpaper",
+					"params": {},
+					"span": 1.0,
+					"track": "meta"
+				},
+				{
+					"beat": 1.0,
+					"id": "wp_d1",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "And restored your original wallpaper right away!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 2.0,
+					"id": "wp_j2",
+					"kind": "jump",
+					"params": {
+						"target": "intro"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				}
+			],
+			"tracks": [
+				{
+					"color": "#4f86f7",
+					"id": "dialogue",
+					"name": "Dialogue",
+					"type": "dialogue"
+				},
+				{
+					"color": "#f472b6",
+					"id": "char_sakura",
+					"name": "Sakura",
+					"type": "character"
+				},
+				{
+					"color": "#34d399",
+					"id": "bg",
+					"name": "Background & UI",
+					"type": "background"
+				},
+				{
+					"color": "#f59e0b",
+					"id": "meta",
+					"name": "Window / 4th Wall",
+					"type": "meta"
+				},
+				{
+					"color": "#a78bfa",
+					"id": "audio",
+					"name": "Audio",
+					"type": "audio"
+				},
+				{
+					"color": "#38bdf8",
+					"id": "script",
+					"name": "Script Hooks",
+					"type": "script"
+				}
+			]
+		},
+		"window_demo": {
+			"clips": [
+				{
+					"beat": 0.0,
+					"id": "w_m0",
+					"kind": "window_shake",
+					"params": {
+						"duration_ms": 500.0,
+						"intensity": 16.0
+					},
+					"span": 1.0,
+					"track": "meta"
+				},
+				{
+					"beat": 0.0,
+					"id": "w_c0",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_surprised",
+						"scale": 0.8,
+						"x": 100.0,
+						"y": 50.0
+					},
+					"span": 1.0,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 0.0,
+					"id": "w_d0",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "[shake rate=22.0 level=8]Earthquake![/shake] That shook the real OS window!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 1.0,
+					"id": "w_m1",
+					"kind": "window_slide",
+					"params": {
+						"duration_ms": 800.0,
+						"easing": "EASE_IN_OUT_CUBIC",
+						"x": 100.0,
+						"y": 90.0
+					},
+					"span": 1.0,
+					"track": "meta"
+				},
+				{
+					"beat": 1.0,
+					"id": "w_d1",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Sliding the game window to the top-left!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 2.0,
+					"id": "w_m2",
+					"kind": "window_center",
+					"params": {
+						"duration_ms": 800.0,
+						"easing": "EASE_OUT_BOUNCE"
+					},
+					"span": 1.0,
+					"track": "meta"
+				},
+				{
+					"beat": 2.0,
+					"id": "w_d2",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "And bouncing right back to screen center."
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 3.0,
+					"id": "w_bg3",
+					"kind": "dialog_slide",
+					"params": {
+						"duration_ms": 700.0,
+						"easing": "EASE_OUT_CUBIC",
+						"x": 40.0,
+						"y": 80.0
+					},
+					"span": 1.0,
+					"track": "bg"
+				},
+				{
+					"beat": 3.0,
+					"id": "w_d3",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Even the dialogue box itself can fly around!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 4.0,
+					"id": "w_bg4",
+					"kind": "dialog_reset",
+					"params": {},
+					"span": 1.0,
+					"track": "bg"
+				},
+				{
+					"beat": 4.0,
+					"id": "w_m4",
+					"kind": "window_title",
+					"params": {
+						"title": "Hello from Sakura!"
+					},
+					"span": 1.0,
+					"track": "meta"
+				},
+				{
+					"beat": 4.0,
+					"id": "w_d4",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Check the title bar — I renamed the window too!"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				},
+				{
+					"beat": 5.0,
+					"id": "w_j5",
+					"kind": "jump",
+					"params": {
+						"target": "intro"
+					},
+					"span": 1.0,
+					"track": "dialogue"
+				}
+			],
+			"tracks": [
+				{
+					"color": "#4f86f7",
+					"id": "dialogue",
+					"name": "Dialogue",
+					"type": "dialogue"
+				},
+				{
+					"color": "#f472b6",
+					"id": "char_sakura",
+					"name": "Sakura",
+					"type": "character"
+				},
+				{
+					"color": "#34d399",
+					"id": "bg",
+					"name": "Background & UI",
+					"type": "background"
+				},
+				{
+					"color": "#f59e0b",
+					"id": "meta",
+					"name": "Window / 4th Wall",
+					"type": "meta"
+				},
+				{
+					"color": "#a78bfa",
+					"id": "audio",
+					"name": "Audio",
+					"type": "audio"
+				},
+				{
+					"color": "#38bdf8",
+					"id": "script",
+					"name": "Script Hooks",
+					"type": "script"
+				}
+			]
+		}
+	},
+	"start_sequence": "intro",
+	"title": "Sakura Showcase (Vin Studio Demo)",
+	"version": 1.0
+}

@@ -1,0 +1,29 @@
+# Godot 4+ generated files & caches
+.godot/
+/android/
+*.translation
+export_credentials.cfg
+override.cfg
+
+# Vin Studio compiled player runtime & exported game builds
+/runtime/
+/builds/
+*.exe
+*.pck
+
+# Editor & IDE configs
+.agent/
+.agents/
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS clutter & temp files
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.log
+*.tmp
+*.bak
