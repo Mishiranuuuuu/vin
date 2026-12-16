@@ -42,6 +42,9 @@ const DEFAULT_DIALOG_SIZE := Vector2(1220.0, 185.0)
 var _character_nodes: Dictionary = {} # char_name -> TextureRect
 var _char_move_tweens: Dictionary = {} # char_name -> Tween
 var _char_scale_tweens: Dictionary = {} # char_name -> Tween
+var _shader_tweens: Dictionary = {} # slot -> Tween
+var _screen_shader_copy: BackBufferCopy
+var _screen_shader_rect: ColorRect
 var _dialog_tween: Tween
 
 var _typing_active: bool = false
@@ -51,6 +54,7 @@ var _overlay_mode: String = "" # "", "history", "save", "load", "settings"
 
 
 func _ready() -> void:
+	_setup_screen_shader_layer()
 	_connect_ui_signals()
 	_connect_engine_signals()
 
@@ -172,6 +176,9 @@ func _connect_engine_signals() -> void:
 	VNEngine.character_scaled.connect(_on_character_scaled)
 	VNEngine.character_hidden.connect(_on_character_hidden)
 	VNEngine.characters_cleared.connect(_on_characters_cleared)
+	VNEngine.shader_applied.connect(_on_shader_applied)
+	VNEngine.shader_cleared.connect(_on_shader_cleared)
+	VNEngine.shaders_cleared.connect(_on_shaders_cleared)
 	VNEngine.dialogue_shown.connect(_on_dialogue_shown)
 	VNEngine.dialogue_position_changed.connect(_on_dialogue_position_changed)
 	VNEngine.dialogue_position_reset.connect(_reset_dialog_box_layout)
@@ -194,6 +201,12 @@ func _disconnect_engine_signals() -> void:
 		VNEngine.character_hidden.disconnect(_on_character_hidden)
 	if VNEngine.characters_cleared.is_connected(_on_characters_cleared):
 		VNEngine.characters_cleared.disconnect(_on_characters_cleared)
+	if VNEngine.shader_applied.is_connected(_on_shader_applied):
+		VNEngine.shader_applied.disconnect(_on_shader_applied)
+	if VNEngine.shader_cleared.is_connected(_on_shader_cleared):
+		VNEngine.shader_cleared.disconnect(_on_shader_cleared)
+	if VNEngine.shaders_cleared.is_connected(_on_shaders_cleared):
+		VNEngine.shaders_cleared.disconnect(_on_shaders_cleared)
 	if VNEngine.dialogue_shown.is_connected(_on_dialogue_shown):
 		VNEngine.dialogue_shown.disconnect(_on_dialogue_shown)
 	if VNEngine.dialogue_position_changed.is_connected(_on_dialogue_position_changed):
@@ -321,6 +334,15 @@ func _on_character_updated(char_name: String, data: Dictionary) -> void:
 		node.texture = tex
 		_apply_character_size(node, float(data["scale"]))
 	node.position = data["pos"] as Vector2
+	var cslot := ShaderLibrary.target_slot_key("character", char_name)
+	if VNEngine.active_shaders.has(cslot) and node.material == null:
+		var sh: Dictionary = VNEngine.active_shaders[cslot]
+		node.material = ShaderLibrary.create_material(
+			String(sh.get("shader", "")),
+			false,
+			float(sh.get("intensity", 0.65)),
+			sh.get("uniforms", {})
+		)
 
 
 func _apply_character_size(node: TextureRect, scale_factor: float) -> void:
@@ -380,6 +402,104 @@ func _on_characters_cleared() -> void:
 		if is_instance_valid(node):
 			node.queue_free()
 	_character_nodes.clear()
+
+
+func _setup_screen_shader_layer() -> void:
+	_screen_shader_copy = BackBufferCopy.new()
+	_screen_shader_copy.name = "ScreenShaderCopy"
+	_screen_shader_copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	_stage_root.add_child(_screen_shader_copy)
+
+	_screen_shader_rect = ColorRect.new()
+	_screen_shader_rect.name = "ScreenShaderRect"
+	_screen_shader_rect.color = Color(1.0, 1.0, 1.0, 1.0)
+	_screen_shader_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_screen_shader_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_screen_shader_rect.visible = false
+	_stage_root.add_child(_screen_shader_rect)
+
+	# Place directly after DialogPanel so post-FX affects BG, Characters & Dialog while keeping Choices & Toolbar crisp
+	var dlg_idx := _dialog_panel.get_index()
+	_stage_root.move_child(_screen_shader_copy, dlg_idx + 1)
+	_stage_root.move_child(_screen_shader_rect, dlg_idx + 2)
+
+
+func _kill_shader_tween(slot: String) -> void:
+	var old_tw: Tween = _shader_tweens.get(slot)
+	if old_tw != null and old_tw.is_valid():
+		old_tw.kill()
+	_shader_tweens.erase(slot)
+
+
+func _get_shader_target_node(target: String, character: String) -> CanvasItem:
+	match target:
+		"background":
+			return _bg_rect
+		"character":
+			return _character_nodes.get(character) as CanvasItem
+		_:
+			return _screen_shader_rect
+
+
+func _on_shader_applied(target: String, character: String, shader_name: String, intensity: float, uniforms: Dictionary, duration_ms: int, easing: String) -> void:
+	var slot := ShaderLibrary.target_slot_key(target, character)
+	_kill_shader_tween(slot)
+	var is_screen := (target == "screen")
+	var mat := ShaderLibrary.create_material(shader_name, is_screen, 0.0 if duration_ms > 0 else intensity, uniforms)
+	if mat == null:
+		return
+	var node := _get_shader_target_node(target, character)
+	if node == null:
+		return
+	node.material = mat
+	if is_screen:
+		_screen_shader_rect.visible = true
+	if duration_ms > 0:
+		var tw := create_tween()
+		var prop := tw.tween_property(mat, "shader_parameter/intensity", intensity, float(duration_ms) / 1000.0)
+		EasingHelper.apply_tween_easing(prop, easing)
+		_shader_tweens[slot] = tw
+
+
+func _on_shader_cleared(target: String, character: String, duration_ms: int) -> void:
+	var slot := ShaderLibrary.target_slot_key(target, character)
+	_kill_shader_tween(slot)
+	var node := _get_shader_target_node(target, character)
+	if node == null:
+		return
+	var is_screen := (target == "screen")
+	var mat := node.material as ShaderMaterial
+	if duration_ms > 0 and mat != null:
+		var tw := create_tween()
+		tw.tween_property(mat, "shader_parameter/intensity", 0.0, float(duration_ms) / 1000.0)
+		tw.tween_callback(func():
+			if is_instance_valid(node):
+				node.material = null
+			if is_screen and is_instance_valid(_screen_shader_rect):
+				_screen_shader_rect.visible = false
+		)
+		_shader_tweens[slot] = tw
+	else:
+		node.material = null
+		if is_screen:
+			_screen_shader_rect.visible = false
+
+
+func _on_shaders_cleared() -> void:
+	for slot in _shader_tweens.keys():
+		var tw: Tween = _shader_tweens[slot]
+		if tw != null and tw.is_valid():
+			tw.kill()
+	_shader_tweens.clear()
+	if is_instance_valid(_screen_shader_rect):
+		_screen_shader_rect.material = null
+		_screen_shader_rect.visible = false
+	if is_instance_valid(_bg_rect):
+		_bg_rect.material = null
+	for cn in _character_nodes.keys():
+		var n: TextureRect = _character_nodes[cn]
+		if is_instance_valid(n):
+			n.material = null
 
 
 func _on_dialogue_shown(speaker: String, text: String) -> void:

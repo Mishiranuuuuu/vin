@@ -148,6 +148,15 @@ To keep custom GDScript stories and hooks safe across save/load and returning to
 | `dialog_slide(x, y, duration_ms, easing = "EASE_IN_OUT_CUBIC")` | Tweens the dialogue box to `(x, y)`. |
 | `dialog_reset()` | Resets the dialogue box to `(30, 515)` / `1220×185`. |
 
+### Shaders & Post-FX
+
+See the [Shaders & Post-FX Guide](shaders.md) for built-in preset IDs and custom `.gdshader` uniforms.
+
+| Method | Description |
+| --- | --- |
+| `set_shader(shader_name, target = "screen", character = "", intensity = 0.65, uniforms = {}, duration_ms = 0, easing = "EASE_OUT_CUBIC")` | Applies a built-in preset or custom `.gdshader` to `"screen"`, `"background"`, or `"character"`. |
+| `clear_shader(target = "screen", character = "", duration_ms = 0)` | Fades out and removes the shader on `"screen"`, `"background"`, `"character"`, or `"all"`. |
+
 ### Audio
 
 | Method | Description |

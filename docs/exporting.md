@@ -52,7 +52,7 @@ Open **Project → Export...**, select the `VinPlayer` preset (Windows Desktop),
    - **Executable Name**: Filename without `.exe` (sanitized to letters, digits, `_`, `-`).
    - **Output Folder**: Defaults to `<project_root>/builds/<ExecutableName>/`.
 3. Choose packaging options:
-   - **Pack project assets into `game.pck`**: Packs all supported files from `assets/backgrounds/`, `assets/characters/`, `assets/audio/`, and `assets/images/`.
+   - **Pack project assets into `game.pck`**: Packs all supported files from `assets/backgrounds/`, `assets/characters/`, `assets/audio/`, `assets/images/`, and `assets/shaders/`.
    - **Pack custom GDScript hooks (`stories/*.gd`)**: Packs `.gd` files from `res://stories/` so `call_script` hooks work in the exported build.
 4. Click **Export Game (`.exe` + `game.pck`)**.
 5. Once complete, use **Open Folder** to inspect the output or **Launch .exe** to test immediately.
@@ -90,8 +90,10 @@ Because `GameExporter` packs raw media files directly into `game.pck` without ru
 - **Images** (`AssetLoader`): Falls back to `Image.load_png_from_buffer`, `load_jpg_from_buffer`, or `load_webp_from_buffer` + mipmap generation, cached in memory as `ImageTexture`.
 - **Audio** (`AudioManager`): Falls back to `AudioStreamWAV.load_from_file`, `AudioStreamOggVorbis.load_from_file`, or `AudioStreamMP3` byte loading.
 
+- **Shaders** (`ShaderLibrary`): Reads raw `.gdshader` text directly from `game.pck` via `FileAccess` if not pre-imported as a Godot resource, and compiles it into a `Shader` at runtime.
+
 Supported packed extensions (`GameExporter.ALLOWED_ASSET_EXTS`):
-`png`, `jpg`, `jpeg`, `webp`, `wav`, `ogg`, `mp3`, `ttf`, `otf`, `woff2`, `txt`, `json`, `tres`.
+`png`, `jpg`, `jpeg`, `webp`, `wav`, `ogg`, `mp3`, `ttf`, `otf`, `woff2`, `txt`, `json`, `tres`, `gdshader`.
 
 ---
 

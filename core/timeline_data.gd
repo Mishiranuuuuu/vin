@@ -6,6 +6,7 @@ const TRACK_COLORS := {
 	"dialogue": "#4f86f7",
 	"character": "#f472b6",
 	"background": "#34d399",
+	"fx": "#e879f9",
 	"meta": "#f59e0b",
 	"audio": "#a78bfa",
 	"script": "#38bdf8",
@@ -29,6 +30,10 @@ const CLIP_DEFAULTS := {
 	"scene": {"track_type": "background", "label": "Background", "params": {"background": "council"}},
 	"dialog_slide": {"track_type": "background", "label": "Dialog Slide", "params": {"x": 100.0, "y": 100.0, "duration_ms": 800, "easing": "EASE_OUT_CUBIC"}},
 	"dialog_reset": {"track_type": "background", "label": "Dialog Reset", "params": {}},
+
+	# Shader & Visual FX track
+	"set_shader": {"track_type": "fx", "label": "Shader FX", "params": {"shader": "glitch", "target": "screen", "character": "Sakura", "intensity": 0.65, "duration_ms": 400, "easing": "EASE_OUT_CUBIC", "uniforms": {}}},
+	"clear_shader": {"track_type": "fx", "label": "Clear Shader", "params": {"target": "screen", "character": "Sakura", "duration_ms": 400}},
 
 	# Window & Fourth-Wall Meta track
 	"window_title": {"track_type": "meta", "label": "Window Title", "params": {"title": "Vin Studio Game"}},
@@ -84,6 +89,7 @@ static func create_default_tracks() -> Array:
 		{"id": "dialogue", "name": "Dialogue", "type": "dialogue", "color": TRACK_COLORS["dialogue"]},
 		{"id": "char_sakura", "name": "Sakura", "type": "character", "color": TRACK_COLORS["character"]},
 		{"id": "bg", "name": "Background & UI", "type": "background", "color": TRACK_COLORS["background"]},
+		{"id": "fx", "name": "Shaders & FX", "type": "fx", "color": TRACK_COLORS["fx"]},
 		{"id": "meta", "name": "Window / 4th Wall", "type": "meta", "color": TRACK_COLORS["meta"]},
 		{"id": "audio", "name": "Audio", "type": "audio", "color": TRACK_COLORS["audio"]},
 		{"id": "script", "name": "Script Hooks", "type": "script", "color": TRACK_COLORS["script"]},
@@ -148,6 +154,7 @@ static func get_exit_ms(clip: Dictionary) -> int:
 
 const TIMED_ACTION_KINDS := [
 	"wait", "move_char", "scale_char", "dialog_slide",
+	"set_shader", "clear_shader",
 	"window_shake", "window_slide", "window_center", "resize_window",
 ]
 
@@ -206,6 +213,7 @@ static func set_duration_ms(clip: Dictionary, ms: int) -> void:
 	var p: Dictionary = clip.get("params", {})
 	if p.has("duration_ms") or String(clip.get("kind", "")) in [
 		"wait", "move_char", "scale_char", "dialog_slide",
+		"set_shader", "clear_shader",
 		"window_shake", "window_slide", "window_center", "resize_window",
 	]:
 		p["duration_ms"] = clamped
@@ -243,6 +251,15 @@ static func get_clip_summary(clip: Dictionary) -> String:
 			return "Dialog -> (%d,%d)" % [int(p.get("x", 0)), int(p.get("y", 0))]
 		"dialog_reset":
 			return "Dialog Reset"
+		"set_shader":
+			var sh_lbl := ShaderLibrary.get_display_label(String(p.get("shader", "glitch")))
+			var tgt := String(p.get("target", "screen"))
+			var tgt_lbl := String(p.get("character", "Char")) if tgt == "character" else ("BG" if tgt == "background" else "Screen")
+			return "FX: %s (%s %d%%)" % [sh_lbl, tgt_lbl, int(round(float(p.get("intensity", 0.65)) * 100.0))]
+		"clear_shader":
+			var ctgt := String(p.get("target", "screen"))
+			var ctgt_lbl := String(p.get("character", "Char")) if ctgt == "character" else ctgt.capitalize()
+			return "Clear FX (%s)" % ctgt_lbl
 		"window_title":
 			return "Title: %s" % String(p.get("title", ""))
 		"window_shake":
@@ -303,6 +320,10 @@ static func find_default_track_for_kind(seq: Dictionary, kind: String) -> String
 	for t in seq.get("tracks", []):
 		if String(t.get("type", "")) == wanted_type:
 			return String(t.get("id", ""))
+	if wanted_type == "fx":
+		for t in seq.get("tracks", []):
+			if String(t.get("type", "")) in ["background", "meta"]:
+				return String(t.get("id", ""))
 	var tracks: Array = seq.get("tracks", [])
 	return String(tracks[0].get("id", "dialogue")) if not tracks.is_empty() else "dialogue"
 

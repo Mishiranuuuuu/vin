@@ -9,14 +9,17 @@ flowchart TD
     Boot -->|"vin_player / game.pck"| Player["ui/main.tscn (VN Player)"]
 
     Studio --> Stage["StagePreview"]
+    Studio --> Flow["SceneFlowView -> SceneGraph"]
     Studio --> TLView["TimelineView"]
     Studio --> Insp["ClipInspector"]
     Studio --> Exp["ExportGameDialog -> GameExporter"]
     Studio -->|"Play Mode Window"| Player
 
     Stage --> Eval["TimelineEvaluator"]
+    Stage --> ShLib["ShaderLibrary"]
     Runner["TimelineRunner (VNScript)"] --> Eval
     Player --> Engine["VNEngine Autoload"]
+    Player --> ShLib
     Engine --> Runner
     Engine --> Win["WindowController + SubWindow"]
     Engine --> Meta["MetaOS"]
@@ -52,9 +55,11 @@ flowchart TD
 | `asset_loader.gd` | `AssetLoader` | Resolves background/character short names to `Texture2D`, with raw PNG/JPG/WEBP buffer fallback and caching. |
 | `audio_manager.gd` | `AudioManager` | Looping BGM and one-shot SFX playback with raw WAV/OGG/MP3 fallback. |
 | `easing_helper.gd` | `EasingHelper` | Maps easing string names to Godot `Tween.TransitionType` + `Tween.EaseType`. |
-| `timeline_data.gd` | `TimelineData` | `.vntl.json` schema defaults, clip factory (`CLIP_DEFAULTS`), timing math, summaries, and JSON file I/O. |
+| `timeline_data.gd` | `TimelineData` | `.vntl.json` schema defaults, validation/normalization, clip factory (`CLIP_DEFAULTS`), timing math, summaries, and JSON file I/O. |
 | `timeline_evaluator.gd` | `TimelineEvaluator` | Pure deterministic evaluator for clip priority, spans, cutaways, and auto-cleanup shared by editor and runtime. |
 | `timeline_runner.gd` | `TimelineRunner` | `VNScript` subclass that steps through `.vntl.json` sequences inside `VNEngine`, running clips and GDScript hooks. |
+| `scene_graph.gd` | `SceneGraph` | Analyzes jump/choice edges, BFS reachability, endings, broken links, layered auto-layout, and reference-safe scene renames. |
+| `shader_library.gd` | `ShaderLibrary` | 9 built-in GL Compatibility shader generators (Screen & Sprite modes), custom `.gdshader` loader, and uniform parser. |
 | `vn_engine.gd` | `VNEngine` | Manages active story runs (`_run_id`), visual state, backlog, auto-mode, and replay-based save/load. |
 | `vn_script.gd` | `VNScript` | High-level story scripting base class wrapping `VNEngine`, `WindowController`, `MetaOS`, and `play_timeline()`. |
 | `window_controller.gd` | `WindowController` | Tweens OS window geometry/shake and manages floating `SubWindow` nodes. |
@@ -79,7 +84,7 @@ A common pitfall in timeline editors is preview/runtime drift. Vin avoids this b
 Instead of trying to serialize arbitrary GDScript coroutine call stacks, `VNEngine` uses deterministic replay:
 
 1. **Tracking**: Every `say()` increments `_current_step`. Every `menu()` appends the chosen index to `_choice_history`.
-2. **Saving**: `_build_save_dict()` records `step_index`, `choice_history`, timestamp, description snippet, current background, intended music, visible characters (`image`, `x`, `y`, `scale`), window size/position/title, and custom dialogue box position. `ui/main.gd` briefly hides the save overlay to capture a clean viewport screenshot, resized to `256×144` PNG.
+2. **Saving**: `_build_save_dict()` records `step_index`, `choice_history`, timestamp, description snippet, current background, intended music, visible characters (`image`, `x`, `y`, `scale`), active shaders (`active_shaders`), window size/position/title, and custom dialogue box position. `ui/main.gd` briefly hides the save overlay to capture a clean viewport screenshot, resized to `256×144` PNG.
 3. **Loading**: `_restore_from_save_dict()` cancels the current run (incrementing `_run_id`), immediately restores visual/window/audio state, sets `_target_step = step_index` and `_choice_replay = choice_history`, and spawns a fresh `VNScript` instance.
 4. **Skip Mode**: While `_current_step < _target_step`, `is_skipping()` returns `true`. `say()` advances without waiting, `menu()` returns recorded choices from `_choice_replay`, and side-effecting commands (`sleep`, `window_shake`, `fake_error`, `force_close_window`, etc.) are skipped until the run lands on `_target_step`.
 5. **Force-Close Resume**: `force_close_window()` writes `shutdown_resume.json` with `step_index = _current_step + 1` so resuming lands on the line immediately after the shutdown rather than re-triggering it.
@@ -99,10 +104,22 @@ Instead of trying to serialize arbitrary GDScript coroutine call stacks, `VNEngi
 
 | File | Role |
 | --- | --- |
-| `studio.gd` / `studio.tscn` | Root workspace controller: top bar, dock splitters, asset scanning & OS drag-and-drop import, 40-step deep-copy Undo/Redo, Auto-Preview orchestration, and Play Mode window lifecycle. |
+| `studio.gd` / `studio.tscn` | Root workspace controller: top bar, dock splitters, asset scanning & OS drag-and-drop import, Auto-Preview orchestration, and Play Mode window lifecycle. |
+| `project_history.gd` | `ProjectHistory` | Self-contained 40-step deep-copy Undo/Redo snapshot stack for Vin Studio projects. |
+| `scene_flow_view.gd` | `SceneFlowView` | Interactive 2D node-graph canvas for viewing scenes, dragging connections, inspecting edges, and fixing broken targets. |
 | `timeline_view.gd` | Custom-drawn (`_draw()`) multi-track timeline widget with interval-packed sub-lanes, 0.25s grid snapping, magnetic edge/playhead snapping, resize handles, duration bars, exit ramps, and context menus. |
-| `stage_preview.gd` | Scaled 1280×720 `AspectRatioContainer` viewport with hover/drag overlays, center snap guides, direct character/dialogue manipulation, transport bar, and Auto-Preview runner. |
-| `clip_inspector.gd` | Context-sensitive right-hand property editor with Timing card, BBCode toolbar, placement/scale/resolution presets, audio auditioning, and choice editor. |
+| `stage_preview.gd` | Scaled 1280×720 `AspectRatioContainer` viewport with hover/drag overlays, center snap guides, direct character/dialogue manipulation, live shader rendering, transport bar, and Auto-Preview runner. |
+| `clip_inspector.gd` | Context-sensitive right-hand property editor with Timing card, BBCode toolbar, placement/scale/resolution presets, dynamic shader parameter controls, audio auditioning, and choice editor. |
 | `bin_item.gd` | Click-to-add and drag-and-drop card/tile/thumbnail widgets for the left dock. |
 | `export_dialog.gd` | Modal UI wrapping `GameExporter` for building `VinPlayer.exe` and exporting standalone games. |
 | `studio_theme.gd` / `studio_icons.gd` | Programmatic Godot-inspired dark editor theme and vector/icon helper. |
+
+---
+
+## Automated Tests (`tests/run_tests.gd`)
+
+Run the headless regression suite against `TimelineEvaluator`, `TimelineData`, `ProjectHistory`, `MetaOS`, `SceneGraph`, `ShaderLibrary`, `TimelineRunner`, and replay-based save/load:
+
+```powershell
+godot --headless --path . --script res://tests/run_tests.gd
+```

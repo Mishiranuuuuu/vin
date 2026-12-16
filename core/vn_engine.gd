@@ -10,6 +10,9 @@ signal character_moved(char_name: String, target: Vector2, duration_ms: int, eas
 signal character_scaled(char_name: String, target_scale: float, duration_ms: int, easing: String)
 signal character_hidden(char_name: String)
 signal characters_cleared
+signal shader_applied(target: String, character: String, shader_name: String, intensity: float, uniforms: Dictionary, duration_ms: int, easing: String)
+signal shader_cleared(target: String, character: String, duration_ms: int)
+signal shaders_cleared
 signal dialogue_shown(speaker: String, text: String)
 signal dialogue_position_changed(pos: Vector2, duration_ms: int, easing: String)
 signal dialogue_position_reset
@@ -28,6 +31,7 @@ var current_background: String = ""
 var current_speaker: String = ""
 var current_dialogue: String = ""
 var visible_characters: Dictionary = {} # name -> { "image": String, "pos": Vector2, "scale": float }
+var active_shaders: Dictionary = {} # slot_key -> { "shader", "target", "character", "intensity", "uniforms" }
 var custom_dialog_pos: Variant = null # Vector2 or null
 var backlog: Array[Dictionary] = [] # [{ "speaker": String, "text": String }]
 
@@ -131,12 +135,14 @@ func _reset_visual_state() -> void:
 	current_speaker = ""
 	current_dialogue = ""
 	visible_characters.clear()
+	active_shaders.clear()
 	custom_dialog_pos = null
 	backlog.clear()
 	_intended_music = ""
 	set_auto_mode(false)
 	background_changed.emit("")
 	characters_cleared.emit()
+	shaders_cleared.emit()
 	dialogue_position_reset.emit()
 	dialogue_shown.emit("", "")
 
@@ -206,6 +212,37 @@ func hide_character(run_id: int, char_name: String) -> void:
 	if is_skipping():
 		return
 	character_hidden.emit(char_name)
+
+
+func apply_shader(run_id: int, shader_name: String, target: String = "screen", character: String = "", intensity: float = 0.65, uniforms: Dictionary = {}, duration_ms: int = 0, easing: String = "EASE_OUT_CUBIC") -> void:
+	if run_id != _run_id:
+		return
+	var slot := ShaderLibrary.target_slot_key(target, character)
+	var entry := {
+		"shader": shader_name,
+		"target": target,
+		"character": character,
+		"intensity": clampf(intensity, 0.0, 1.0),
+		"uniforms": uniforms.duplicate(true),
+	}
+	active_shaders[slot] = entry
+	if is_skipping():
+		return
+	shader_applied.emit(target, character, shader_name, float(entry["intensity"]), entry["uniforms"], duration_ms, easing)
+
+
+func clear_shader(run_id: int, target: String = "screen", character: String = "", duration_ms: int = 0) -> void:
+	if run_id != _run_id:
+		return
+	if target == "all":
+		active_shaders.clear()
+		if not is_skipping():
+			shaders_cleared.emit()
+		return
+	active_shaders.erase(ShaderLibrary.target_slot_key(target, character))
+	if is_skipping():
+		return
+	shader_cleared.emit(target, character, duration_ms)
 
 
 func set_dialog_position(run_id: int, x: float, y: float, duration_ms: int = 0, easing: String = "EASE_IN_OUT_CUBIC") -> void:
@@ -355,6 +392,7 @@ func _build_save_dict(step_override: int = -1) -> Dictionary:
 		"current_background": current_background,
 		"current_music": _intended_music,
 		"visible_characters": chars_serialized,
+		"active_shaders": active_shaders.duplicate(true),
 		"window_size": {"w": win_size.x, "h": win_size.y},
 		"window_position": {"x": win_pos.x, "y": win_pos.y},
 		"window_title": WindowController.get_title(),
@@ -454,6 +492,21 @@ func _restore_from_save_dict(data: Dictionary) -> void:
 		}
 		visible_characters[char_name] = entry
 		character_updated.emit(char_name, entry)
+
+	var saved_shaders: Dictionary = data.get("active_shaders", {})
+	for slot in saved_shaders.keys():
+		var sh_d = saved_shaders[slot]
+		if sh_d is Dictionary:
+			active_shaders[slot] = (sh_d as Dictionary).duplicate(true)
+			shader_applied.emit(
+				String(sh_d.get("target", "screen")),
+				String(sh_d.get("character", "")),
+				String(sh_d.get("shader", "")),
+				float(sh_d.get("intensity", 0.65)),
+				sh_d.get("uniforms", {}),
+				0,
+				"LINEAR"
+			)
 
 	var dlg: Dictionary = data.get("dialog_position", {})
 	if dlg.has("x") and dlg.has("y"):

@@ -23,6 +23,8 @@ const KIND_META := {
 	"scene": {"title": "Set Background", "cat": "BACKGROUND", "color": "#34d399"},
 	"dialog_slide": {"title": "Slide Dialogue Box", "cat": "STAGE UI", "color": "#34d399"},
 	"dialog_reset": {"title": "Reset Dialogue Box", "cat": "STAGE UI", "color": "#34d399"},
+	"set_shader": {"title": "Shader FX", "cat": "SHADER FX", "color": "#e879f9"},
+	"clear_shader": {"title": "Clear Shader FX", "cat": "SHADER FX", "color": "#e879f9"},
 	"window_title": {"title": "Set Window Title", "cat": "4TH WALL", "color": "#f59e0b"},
 	"window_shake": {"title": "Window Shake", "cat": "4TH WALL", "color": "#f59e0b"},
 	"window_slide": {"title": "Slide Game Window", "cat": "4TH WALL", "color": "#f59e0b"},
@@ -314,6 +316,12 @@ func inspect_clip(clip: Dictionary) -> void:
 		"dialog_reset":
 			_add_info(prop_card, "Resets the dialogue box back to its default bottom position.")
 
+		"set_shader":
+			_build_set_shader_inspector(prop_card, p)
+
+		"clear_shader":
+			_build_clear_shader_inspector(prop_card, p)
+
 		"window_title":
 			_add_text_row(prop_card, "Window Title", String(p.get("title", "")), func(v: String): _set_param("title", v))
 		"window_shake":
@@ -436,6 +444,197 @@ func _set_param(key: String, value: Variant) -> void:
 func _clear() -> void:
 	for c in _vbox.get_children():
 		c.queue_free()
+
+
+func _build_set_shader_inspector(parent: VBoxContainer, p: Dictionary) -> void:
+	var cur_shader := String(p.get("shader", "glitch"))
+	var all_sh := ShaderLibrary.list_all_shaders()
+
+	# 1. Shader selector dropdown
+	var sh_lbl := Label.new()
+	sh_lbl.text = "Shader Effect"
+	sh_lbl.add_theme_font_size_override("font_size", 11)
+	sh_lbl.add_theme_color_override("font_color", StudioTheme.COL_TEXT_MUTED)
+	parent.add_child(sh_lbl)
+
+	var sh_opt := OptionButton.new()
+	sh_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sh_opt.clip_text = true
+	var sel_idx := 0
+	var ids: Array[String] = []
+	for i in range(all_sh.size()):
+		var item: Dictionary = all_sh[i]
+		var sid := String(item["id"])
+		ids.append(sid)
+		sh_opt.add_item(String(item["label"]))
+		if sid == cur_shader:
+			sel_idx = i
+	if not ids.has(cur_shader) and not cur_shader.is_empty():
+		ids.append(cur_shader)
+		sh_opt.add_item(cur_shader)
+		sel_idx = ids.size() - 1
+	if sh_opt.item_count > 0:
+		sh_opt.select(sel_idx)
+	sh_opt.item_selected.connect(func(idx: int):
+		var picked := ids[idx]
+		_clip["params"]["shader"] = picked
+		_clip["params"]["uniforms"] = {}
+		clip_changed.emit(String(_clip.get("id", "")))
+		inspect_clip(_clip)
+	)
+	parent.add_child(sh_opt)
+
+	# 2. Target picker (Screen / Background / Character)
+	var cur_target := String(p.get("target", "screen"))
+	var tgt_lbl := Label.new()
+	tgt_lbl.text = "Apply Target"
+	tgt_lbl.add_theme_font_size_override("font_size", 11)
+	tgt_lbl.add_theme_color_override("font_color", StudioTheme.COL_TEXT_MUTED)
+	parent.add_child(tgt_lbl)
+
+	var tgt_opt := OptionButton.new()
+	tgt_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var tgt_keys := ["screen", "background", "character"]
+	var tgt_labels := ["Screen (Full Stage)", "Background Only", "Character Sprite"]
+	for i in range(tgt_keys.size()):
+		tgt_opt.add_item(tgt_labels[i])
+		if tgt_keys[i] == cur_target:
+			tgt_opt.select(i)
+	tgt_opt.item_selected.connect(func(idx: int):
+		_set_param("target", tgt_keys[idx])
+		inspect_clip(_clip)
+	)
+	parent.add_child(tgt_opt)
+
+	if cur_target == "character":
+		_add_text_row(parent, "Character Name", String(p.get("character", "Sakura")), func(v: String): _set_param("character", v))
+
+	# 3. Intensity slider with live % readout
+	var cur_int := clampf(float(p.get("intensity", 0.65)), 0.0, 1.0)
+	_add_slider_row(parent, "Intensity", cur_int, 0.0, 1.0, 0.01, func(v: float): _set_param("intensity", v), true)
+
+	_add_dropdown_or_text(parent, "Fade-In Curve", String(p.get("easing", "EASE_OUT_CUBIC")), TimelineData.EASING_LIST, func(v: String): _set_param("easing", v))
+
+	# 4. Dynamic Shader Uniforms card (works for ALL presets + custom .gdshader files!)
+	var schema := ShaderLibrary.get_shader_params_schema(cur_shader)
+	if not schema.is_empty():
+		var u_card := _add_card("SHADER PARAMETERS")
+		if not p.has("uniforms") or not (p["uniforms"] is Dictionary):
+			p["uniforms"] = {}
+		var udict: Dictionary = p["uniforms"]
+		for spec in schema:
+			var uname := String(spec["name"])
+			var ulabel := String(spec["label"])
+			var utype := String(spec.get("type", "float"))
+			match utype:
+				"float":
+					var mn := float(spec.get("min", 0.0))
+					var mx := float(spec.get("max", 1.0))
+					var st := float(spec.get("step", 0.05))
+					var cur_v := float(udict.get(uname, spec.get("default", 0.5)))
+					var cap_name := uname
+					_add_slider_row(u_card, ulabel, cur_v, mn, mx, st, func(v: float): _set_shader_uniform(cap_name, v), false)
+				"int":
+					var mn_i := int(spec.get("min", 0))
+					var mx_i := int(spec.get("max", 100))
+					var cur_vi := int(udict.get(uname, spec.get("default", 0)))
+					var cap_name_i := uname
+					_add_int_row(u_card, ulabel, cur_vi, mn_i, mx_i, func(v: int): _set_shader_uniform(cap_name_i, v))
+				"bool":
+					var cur_vb := bool(udict.get(uname, spec.get("default", false)))
+					var cap_name_b := uname
+					_add_bool_row(u_card, ulabel, cur_vb, func(v: bool): _set_shader_uniform(cap_name_b, v))
+				"color":
+					var cur_hex := String(udict.get(uname, spec.get("default", "#ffffff")))
+					var cap_name_c := uname
+					_add_color_row(u_card, ulabel, Color.from_string(cur_hex, Color.WHITE), func(col: Color): _set_shader_uniform(cap_name_c, "#" + col.to_html(false)))
+
+	_add_info(parent, "Tip: Stretch this clip's Length (s) on the timeline to auto-clear the shader when the clip ends.")
+
+
+func _build_clear_shader_inspector(parent: VBoxContainer, p: Dictionary) -> void:
+	var cur_target := String(p.get("target", "screen"))
+	var tgt_lbl := Label.new()
+	tgt_lbl.text = "Clear Target"
+	tgt_lbl.add_theme_font_size_override("font_size", 11)
+	tgt_lbl.add_theme_color_override("font_color", StudioTheme.COL_TEXT_MUTED)
+	parent.add_child(tgt_lbl)
+
+	var tgt_opt := OptionButton.new()
+	tgt_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var tgt_keys := ["screen", "background", "character", "all"]
+	var tgt_labels := ["Screen Post-FX", "Background Shader", "Character Shader", "All Active Shaders"]
+	for i in range(tgt_keys.size()):
+		tgt_opt.add_item(tgt_labels[i])
+		if tgt_keys[i] == cur_target:
+			tgt_opt.select(i)
+	tgt_opt.item_selected.connect(func(idx: int):
+		_set_param("target", tgt_keys[idx])
+		inspect_clip(_clip)
+	)
+	parent.add_child(tgt_opt)
+
+	if cur_target == "character":
+		_add_text_row(parent, "Character Name", String(p.get("character", "Sakura")), func(v: String): _set_param("character", v))
+	_add_info(parent, "Fades out and removes the active shader on the selected target (uses Duration ms for fade-out).")
+
+
+func _set_shader_uniform(uname: String, val: Variant) -> void:
+	if _clip.is_empty():
+		return
+	if not _clip["params"].has("uniforms") or not (_clip["params"]["uniforms"] is Dictionary):
+		_clip["params"]["uniforms"] = {}
+	_clip["params"]["uniforms"][uname] = val
+	clip_changed.emit(String(_clip.get("id", "")))
+
+
+func _add_slider_row(parent: VBoxContainer, label_text: String, val: float, mn: float, mx: float, step: float, cb: Callable, as_percent: bool = false) -> void:
+	var top := HBoxContainer.new()
+	var lbl := Label.new()
+	lbl.text = label_text
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", StudioTheme.COL_TEXT_MUTED)
+	top.add_child(lbl)
+
+	var val_lbl := Label.new()
+	val_lbl.text = ("%d%%" % int(round(val * 100.0))) if as_percent else ("%.2f" % val)
+	val_lbl.add_theme_font_size_override("font_size", 11)
+	val_lbl.add_theme_color_override("font_color", StudioTheme.COL_ACCENT)
+	top.add_child(val_lbl)
+	parent.add_child(top)
+
+	var sl := HSlider.new()
+	sl.min_value = mn
+	sl.max_value = mx
+	sl.step = step
+	sl.value = clampf(val, mn, mx)
+	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.value_changed.connect(func(v: float):
+		val_lbl.text = ("%d%%" % int(round(v * 100.0))) if as_percent else ("%.2f" % v)
+		cb.call(v)
+	)
+	parent.add_child(sl)
+
+
+func _add_color_row(parent: VBoxContainer, label_text: String, col: Color, cb: Callable) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	var lbl := Label.new()
+	lbl.text = label_text
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", StudioTheme.COL_TEXT_MUTED)
+	row.add_child(lbl)
+
+	var cp := ColorPickerButton.new()
+	cp.color = col
+	cp.edit_alpha = false
+	cp.custom_minimum_size = Vector2(56, 24)
+	cp.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	cp.color_changed.connect(cb)
+	row.add_child(cp)
+	parent.add_child(row)
 
 
 func _add_card(section_title: String) -> VBoxContainer:

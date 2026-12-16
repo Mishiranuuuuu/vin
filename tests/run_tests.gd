@@ -36,6 +36,8 @@ func _run_all_async() -> void:
 	_test_project_history()
 	_test_meta_os_safeguards()
 	_test_bundled_assets_and_demo()
+	_test_scene_graph_analysis()
+	_test_shader_system()
 	await _test_wait_ms_immediate_cancel()
 	await _test_stretched_dialogue_executes_once()
 	await _test_delayed_clip_cancelled_on_scene_jump()
@@ -147,6 +149,121 @@ func _test_bundled_assets_and_demo() -> void:
 		_expect(stream is AudioStreamOggVorbis, "AudioManager loads '%s' as AudioStreamOggVorbis" % track)
 	var demo_res := TimelineData.load_from_file_validated("res://timelines/sakura_demo.vntl.json")
 	_expect(bool(demo_res["ok"]), "Bundled sakura_demo.vntl.json validates cleanly")
+
+
+func _test_scene_graph_analysis() -> void:
+	print("\n[5c] SceneGraph reachability, endings, broken links, layout & rename")
+	var proj := {
+		"title": "FlowTest",
+		"version": 1,
+		"start_sequence": "intro",
+		"graph_layout": {"intro": [10.0, 20.0], "branch_a": [300.0, 40.0]},
+		"sequences": {
+			"intro": {
+				"tracks": TimelineData.create_default_tracks(),
+				"clips": [
+					{"id": "c1", "beat": 0, "span": 1, "kind": "say", "params": {"speaker": "A", "text": "Start"}},
+					{"id": "c2", "beat": 1, "span": 1, "kind": "choice", "params": {"options": [
+						{"label": "Go A", "target": "branch_a"},
+						{"label": "Go Missing", "target": "ghost_scene"},
+					]}},
+				],
+			},
+			"branch_a": {
+				"tracks": TimelineData.create_default_tracks(),
+				"clips": [
+					{"id": "a1", "beat": 0, "span": 1, "kind": "say", "params": {"speaker": "A", "text": "Loop"}},
+					{"id": "a2", "beat": 1, "span": 1, "kind": "jump", "params": {"target": "ending_good"}},
+				],
+			},
+			"ending_good": {
+				"tracks": TimelineData.create_default_tracks(),
+				"clips": [
+					{"id": "e1", "beat": 0, "span": 1, "kind": "say", "params": {"speaker": "A", "text": "Fin"}},
+				],
+			},
+			"orphan_scene": {
+				"tracks": TimelineData.create_default_tracks(),
+				"clips": [
+					{"id": "o1", "beat": 0, "span": 1, "kind": "say", "params": {"speaker": "A", "text": "Secret"}},
+				],
+			},
+		},
+	}
+
+	var g := SceneGraph.analyze(proj)
+	_expect(int(g["total_scenes"]) == 4, "Counts all 4 scenes")
+	_expect(int(g["reachable_count"]) == 3 and int(g["unreachable_count"]) == 1, "BFS detects 3 reachable and 1 unreachable scene")
+	_expect(bool(g["nodes"]["intro"]["is_start"]) and int(g["nodes"]["intro"]["depth"]) == 0, "Start scene is depth 0")
+	_expect(bool(g["nodes"]["ending_good"]["is_ending"]), "Terminal scene flagged as ending")
+	_expect(not bool(g["nodes"]["orphan_scene"]["reachable"]), "Orphan scene flagged unreachable")
+	_expect(int(g["broken_link_count"]) == 1 and (g["missing_targets"] as Array).has("ghost_scene"), "Detects missing target 'ghost_scene'")
+
+	var layout := SceneGraph.compute_auto_layout(g)
+	_expect(layout.has("intro") and layout.has("orphan_scene") and layout.has("missing:ghost_scene"), "Auto-layout places reachable, unreachable, and ghost nodes")
+	_expect((layout["branch_a"] as Vector2).x > (layout["intro"] as Vector2).x, "Child column positioned to the right of parent")
+
+	var updated := SceneGraph.rename_scene_references(proj, "branch_a", "route_alpha")
+	_expect(updated == 1, "rename_scene_references updated choice target")
+	_expect(String(proj["sequences"]["intro"]["clips"][1]["params"]["options"][0]["target"]) == "route_alpha", "Choice target rewritten to 'route_alpha'")
+	_expect(proj["graph_layout"].has("route_alpha") and not proj["graph_layout"].has("branch_a"), "graph_layout key migrated on rename")
+
+	# Also verify bundled sakura_demo graph has 0 broken links
+	var demo := TimelineData.load_from_file("res://timelines/sakura_demo.vntl.json")
+	var dg := SceneGraph.analyze(demo)
+	_expect(int(dg["broken_link_count"]) == 0 and int(dg["total_scenes"]) >= 2, "sakura_demo.vntl.json SceneGraph has 0 broken links (%d scenes)" % int(dg["total_scenes"]))
+
+
+func _test_shader_system() -> void:
+	print("\n[5d] ShaderLibrary presets, custom .gdshader parser & TimelineEvaluator shader spans")
+	# 1. All 9 built-in presets create valid materials in both screen and sprite modes
+	var all_ok := true
+	for pid in ShaderLibrary.PRESET_ORDER:
+		var m_scr := ShaderLibrary.create_material(pid, true, 0.7)
+		var m_spr := ShaderLibrary.create_material(pid, false, 0.7)
+		if m_scr == null or m_spr == null:
+			all_ok = false
+			printerr("    Failed preset: ", pid)
+	_expect(all_ok, "All %d built-in shader presets build screen & sprite ShaderMaterials" % ShaderLibrary.PRESET_ORDER.size())
+
+	# 2. Custom shader discovery + uniform parsing on bundled pixelate.gdshader
+	var customs := ShaderLibrary.list_custom_shaders()
+	_expect(customs.has("pixelate"), "Discovers bundled custom shader 'pixelate.gdshader'")
+	var schema := ShaderLibrary.get_shader_params_schema("pixelate")
+	var found_px := false
+	var found_gs := false
+	for sp in schema:
+		if String(sp["name"]) == "pixel_size" and String(sp["type"]) == "float" and is_equal_approx(float(sp["max"]), 24.0):
+			found_px = true
+		elif String(sp["name"]) == "grayscale" and String(sp["type"]) == "bool":
+			found_gs = true
+	_expect(found_px and found_gs, "Auto-parses custom .gdshader float hint_range & bool uniforms")
+	var custom_mat := ShaderLibrary.create_material("pixelate", true, 0.5, {"pixel_size": 12.0, "grayscale": true})
+	_expect(custom_mat != null and is_equal_approx(float(custom_mat.get_shader_parameter("pixel_size")), 12.0), "Applies custom uniform overrides to ShaderMaterial")
+
+	# 3. TimelineEvaluator shader spanning, cutaway-restore & auto-clear
+	var sh_clips := [
+		{"id": "sh_base", "track": "fx", "beat": 0, "span": 4, "kind": "set_shader", "params": {"shader": "flashback", "target": "screen", "intensity": 0.8, "uniforms": {}}},
+		{"id": "sh_cut", "track": "fx", "beat": 1, "span": 1, "kind": "set_shader", "params": {"shader": "glitch", "target": "screen", "intensity": 0.9, "uniforms": {}}},
+		{"id": "sh_char", "track": "fx", "beat": 0, "span": 2, "kind": "set_shader", "params": {"shader": "hologram", "target": "character", "character": "Sakura", "intensity": 0.75, "uniforms": {}}},
+	]
+	_expect(TimelineEvaluator.get_max_executable_seq(sh_clips) == 4, "Stretched set_shader (0, span 4) reaches auto-clear boundary at seq 4")
+	var seq := {"tracks": TimelineData.create_default_tracks(), "clips": sh_clips}
+	var st1 := TimelineEvaluator.evaluate_state_at(seq, 1, Vector2(30, 515), true)
+	var st2 := TimelineEvaluator.evaluate_state_at(seq, 2, Vector2(30, 515), true)
+	var st4 := TimelineEvaluator.evaluate_state_at(seq, 4, Vector2(30, 515), true)
+	_expect(String(st1["shaders"]["screen"]["shader"]) == "glitch", "Cutaway glitch overrides flashback at seq 1")
+	_expect(String(st2["shaders"]["screen"]["shader"]) == "flashback", "Spanning flashback restores at seq 2 after cutaway")
+	_expect(not st2["shaders"].has("character:Sakura"), "Character hologram (0, span 2) auto-clears at seq 2")
+	_expect(not st4["shaders"].has("screen"), "Screen flashback (0, span 4) auto-clears at seq 4")
+
+	# 4. VNEngine active_shaders tracking & reset
+	var vn = root.get_node("VNEngine")
+	vn.call("_reset_visual_state")
+	vn.apply_shader(vn.get_run_id(), "crt_vhs", "screen", "", 0.6)
+	_expect(vn.active_shaders.has("screen"), "VNEngine tracks active screen shader")
+	vn.clear_shader(vn.get_run_id(), "all")
+	_expect(vn.active_shaders.is_empty(), "VNEngine clear_shader('all') empties active_shaders")
 
 
 func _test_wait_ms_immediate_cancel() -> void:

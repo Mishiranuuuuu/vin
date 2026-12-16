@@ -17,6 +17,7 @@ Vin Studio stores projects as human-readable JSON files with the `.vntl.json` ex
 				{ "id": "dialogue", "name": "Dialogue", "type": "dialogue", "color": "#4f86f7" },
 				{ "id": "char_sakura", "name": "Sakura", "type": "character", "color": "#f472b6" },
 				{ "id": "bg", "name": "Background & UI", "type": "background", "color": "#34d399" },
+				{ "id": "fx", "name": "Shaders & FX", "type": "fx", "color": "#e879f9" },
 				{ "id": "meta", "name": "Window / 4th Wall", "type": "meta", "color": "#f59e0b" },
 				{ "id": "audio", "name": "Audio", "type": "audio", "color": "#a78bfa" },
 				{ "id": "script", "name": "Script Hooks", "type": "script", "color": "#38bdf8" }
@@ -50,6 +51,7 @@ Vin Studio stores projects as human-readable JSON files with the `.vntl.json` ex
 | `version` | `int` | Schema version (currently `1`). |
 | `start_sequence` | `String` | Sequence key executed first when starting a new game. Falls back to the first key in `sequences` if missing. |
 | `sequences` | `Dictionary` | Map of `sequence_name -> { tracks: Array, clips: Array }`. |
+| `graph_layout` | `Dictionary` *(optional)* | Saved Scene Flow node coordinates (`scene_name -> [x, y]`). Omitted when using Auto Layout. |
 
 ### Track Fields
 
@@ -57,7 +59,7 @@ Vin Studio stores projects as human-readable JSON files with the `.vntl.json` ex
 | --- | --- | --- |
 | `id` | `String` | Unique track ID referenced by each clip's `track` field. |
 | `name` | `String` | Track label shown in the left column of the timeline. |
-| `type` | `String` | One of `dialogue`, `character`, `background`, `meta`, `audio`, `script`. |
+| `type` | `String` | One of `dialogue`, `character`, `background`, `fx`, `meta`, `audio`, `script`. |
 | `color` | `String` | Hex accent color (e.g. `#4f86f7`). |
 
 ### Clip Fields
@@ -71,12 +73,12 @@ Vin Studio stores projects as human-readable JSON files with the `.vntl.json` ex
 | `enter_ms` | `int` | `0` | Delay in milliseconds before the clip executes. Non-blocking clips with `enter_ms > 0` schedule asynchronously without stalling parallel cues. |
 | `duration_ms` | `int` | `0` | Animation, wait, or preview fade-in duration in milliseconds. Synced with `params.duration_ms` for timed actions. |
 | `exit_ms` | `int` | `0` | Post-clip hold / preview fade-out delay in milliseconds before advancing. |
-| `kind` | `String` | required | One of the 32 clip kinds listed below. |
+| `kind` | `String` | required | One of the 34 clip kinds listed below. |
 | `params` | `Dictionary` | `{}` | Clip-specific parameters. |
 
 ---
 
-## Clip Reference (All 32 Kinds)
+## Clip Reference (All 34 Kinds)
 
 ### Dialogue & Flow (`dialogue` track)
 
@@ -106,6 +108,15 @@ Coordinates use the 1280×720 virtual stage space. Base character height is `500
 | `scene` | `background: String` | Sets the stage background by short asset name (or `res://` path). |
 | `dialog_slide` | `x: float`, `y: float`, `duration_ms: int`, `easing: String` | Tweens the dialogue box to `(x, y)` on the 1280×720 stage. |
 | `dialog_reset` | *(none)* | Resets the dialogue box back to its default bottom position `(30, 515)` and size `(1220, 185)`. |
+
+### Shaders & Visual FX (`fx` track)
+
+See the [Shaders & Post-FX Guide](shaders.md) for all 9 built-in presets and custom `.gdshader` uniforms.
+
+| Kind | Parameters | Behavior |
+| --- | --- | --- |
+| `set_shader` | `shader: String`, `target: String` (`"screen"`, `"background"`, `"character"`), `character: String`, `intensity: float` (`0.0`–`1.0`), `duration_ms: int`, `easing: String`, `uniforms: Dictionary` | Applies a built-in preset or custom `.gdshader` to the chosen target slot, tweening `intensity` over `duration_ms`. |
+| `clear_shader` | `target: String` (`"screen"`, `"background"`, `"character"`, `"all"`), `character: String`, `duration_ms: int` | Fades `intensity` to `0.0` over `duration_ms` and removes the active shader from the targeted slot (or all slots). |
 
 ### Window Effects (`meta` track)
 
@@ -163,9 +174,9 @@ Audio names resolve automatically across `res://assets/audio/music`, `res://asse
 
 When multiple clips start on the same beat, `TimelineEvaluator` executes them in a fixed priority order rather than JSON array order:
 
-1. **Auto-cleanup** of stretched stateful clips whose span just ended on this beat (`create_sub_window`, `window_fullscreen`, `change_wallpaper`).
+1. **Auto-cleanup** of stretched stateful clips whose span just ended on this beat (`create_sub_window`, `window_fullscreen`, `change_wallpaper`, `set_shader`).
 2. **Setup clips** starting on this beat, sorted by priority:
-   `set_var` → `scene` → `dialog_reset` → `dialog_slide` → `show_char` → `hide_char` → `stop_music` → `play_music` → `play_sound` → `window_title` → `window_fullscreen` → `resize_window` → `window_slide` → `window_center` → `window_shake` → `create_sub_window` → `sub_window_move_char` → `sub_window_say` → `close_sub_window` → `fake_error` → `notify` → `open_web` → `change_wallpaper` → `restore_wallpaper` → `force_close_window` → `call_script`.
+   `set_var` → `scene` → `dialog_reset` → `dialog_slide` → `show_char` → `hide_char` → `clear_shader` → `set_shader` → `stop_music` → `play_music` → `play_sound` → `window_title` → `window_fullscreen` → `resize_window` → `window_slide` → `window_center` → `window_shake` → `create_sub_window` → `sub_window_move_char` → `sub_window_say` → `close_sub_window` → `fake_error` → `notify` → `open_web` → `change_wallpaper` → `restore_wallpaper` → `force_close_window` → `call_script`.
 3. **Continuing spanning clips** (`start < beat < start + span`) enforce cutaway restores and holds.
 4. **Transform clips** starting on this beat (`move_char`, `scale_char`) trigger smooth tweens.
 5. **Blocking clips** starting on this beat: `wait` → `say` → `narrator` → `choice` → `jump`. If no blocking clip starts here, a continuing stretched `choice`, `say`, or `narrator` clip holds the beat.
@@ -176,12 +187,13 @@ When multiple clips start on the same beat, `TimelineEvaluator` executes them in
 
 Stretching a clip to `span > 1` unlocks NLE-style layering behavior shared between Stage Preview and Runtime:
 
-- **Cutaway restore**: If a long `scene` (background), `play_music` (BGM), `window_title`, or `dialog_slide` clip spans beats `0..5` and a 1-beat override starts at beat `2`, beat `3` automatically restores the underlying spanning clip.
-- **Persistent holds**: Spanning `say`, `narrator`, `choice`, and `window_shake` clips extend playback through the end of their span. Spanning `hide_char`, `move_char`, `scale_char`, `window_slide`, `resize_window`, and `set_var` clips maintain their values across their span unless a newer clip overrides them.
+- **Cutaway restore**: If a long `scene` (background), `set_shader`, `play_music` (BGM), `window_title`, or `dialog_slide` clip spans beats `0..5` and a 1-beat override starts at beat `2`, beat `3` automatically restores the underlying spanning clip.
+- **Persistent holds**: Spanning `say`, `narrator`, `choice`, and `window_shake` clips extend playback through the end of their span. Spanning `hide_char`, `move_char`, `scale_char`, `dialog_slide`, `window_slide`, `resize_window`, and `set_var` clips maintain their values across their span unless a newer clip overrides them.
 - **Auto-cleanup on span end**: When a stretched (`span > 1`) clip finishes at `beat + span`:
   - `create_sub_window` automatically closes its sub-window (unless another active `create_sub_window` with the same `id` covers that beat).
   - `window_fullscreen` (`enabled: true`) automatically exits fullscreen.
   - `change_wallpaper` automatically restores the original desktop wallpaper.
+  - `set_shader` automatically clears its target slot (using `exit_ms` as the fade-out duration), unless another active `set_shader` on the same slot covers that beat.
 
 ---
 

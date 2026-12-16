@@ -65,6 +65,16 @@ func hide_char(char_name: String) -> void:
 	_engine.hide_character(_run_id, char_name)
 
 
+# --- Shaders & Post-FX ---
+
+func set_shader(shader_name: String, target: String = "screen", character: String = "", intensity: float = 0.65, uniforms: Dictionary = {}, duration_ms: int = 0, easing: String = "EASE_OUT_CUBIC") -> void:
+	_engine.apply_shader(_run_id, shader_name, target, character, intensity, uniforms, duration_ms, easing)
+
+
+func clear_shader(target: String = "screen", character: String = "", duration_ms: int = 0) -> void:
+	_engine.clear_shader(_run_id, target, character, duration_ms)
+
+
 # --- Audio ---
 
 func play_music(track_name: String, loop: bool = true) -> void:

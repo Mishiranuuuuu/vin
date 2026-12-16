@@ -4,8 +4,10 @@ A Godot 4 visual novel engine and timeline editor built in GDScript. Vin reworks
 
 ## Highlights
 
-- **Multi-track timeline editor (`studio/studio.tscn`)**: Arrange dialogue, characters, backgrounds, audio, window/OS fourth-wall effects, and GDScript hooks across color-coded tracks with 0.25s snapping, magnetic edge alignment, span resizing, and 40-step Undo/Redo.
-- **Live 16:9 stage preview**: Scrub any point on the timeline to inspect the exact state, drag characters directly on the stage (scroll wheel to scale), drag the dialogue box, or press **Space** for live Auto-Preview with typewriter text, eased tweens, audio, and clickable choices.
+- **Multi-track timeline editor (`studio/studio.tscn`)**: Arrange dialogue, characters, backgrounds, shaders/FX, audio, window/OS fourth-wall effects, and GDScript hooks across color-coded tracks with 0.25s snapping, magnetic edge alignment, span resizing, and 40-step Undo/Redo.
+- **Interactive Scene Flow node graph**: Switch the center panel from **Stage** (`Alt+1`) to **Scene Flow** (`Alt+2`) to view all scenes as connected cards, wire `jump` and `choice` branches visually, auto-layout routes, and spot unreachable scenes or broken targets (with one-click missing scene creation).
+- **Shaders & Post-FX (`core/shader_library.gd`)**: Apply 9 built-in GL Compatibility presets (`glitch`, `crt_vhs`, `vignette`, `blur`, `flashback`, `chromatic`, `wave_distort`, `hologram`, `silhouette`) or custom `.gdshader` files to the full screen, background, or individual characters—with automatic Inspector uniform controls and save-slot persistence.
+- **Live 16:9 stage preview**: Scrub any point on the timeline to inspect the exact state, drag characters directly on the stage (scroll wheel to scale), drag the dialogue box, or press **Space** for live Auto-Preview with typewriter text, eased tweens, shaders, audio, and clickable choices.
 - **Fourth-wall & multi-window effects**: Shake, slide, resize, or retitle the game window, spawn independent floating OS sub-windows with their own characters and dialogue, show native OS alerts and desktop notifications, change/restore Windows wallpaper, or auto-save and force-close the game.
 - **Safe FX preview mode**: Keep `Safe FX` enabled while editing so OS-level clips render as stage badges instead of disrupting your desktop.
 - **GDScript escape hatches**: Trigger custom sync or `await` GDScript functions from any timeline beat via `call_script`, or write code-first stories extending `VNScript` and call `await play_timeline(...)`.
@@ -27,18 +29,18 @@ A Godot 4 visual novel engine and timeline editor built in GDScript. Vin reworks
    - Drag characters directly on the center stage to position them, and scroll over a character to scale it.
    - Select any clip to edit its text, sprites, easing curve, choices, or `Enter / Duration / Exit` timing in the right **Inspector**.
    - Press **Space** to preview inline, or click **Play Game** / **Test Scene** in the top bar to launch the full VN runtime in a separate window.
-4. Drag PNG/JPG/WEBP images or WAV/OGG/MP3 audio straight onto the Vin Studio window to import them into `assets/`.
+4. Drag PNG/JPG/WEBP images, WAV/OGG/MP3 audio, or custom `.gdshader` files straight onto the Vin Studio window to import them into `assets/`.
 
 ## Project Structure
 
 ```text
 vin/
-├── core/          # Autoload singletons, timeline data/evaluator/runner, exporter, VNScript API
-├── studio/        # Vin Studio NLE editor UI (timeline, stage preview, inspector, asset bin, export dialog)
+├── core/          # Autoload singletons, timeline data/evaluator/runner, SceneGraph, ShaderLibrary, exporter, VNScript API
+├── studio/        # Vin Studio NLE editor UI (timeline, stage preview, Scene Flow graph, inspector, asset bin, export dialog)
 ├── ui/            # VN game player UI (stage, title screen, save/load, backlog, settings, sub-window)
 ├── stories/       # Custom GDScript hooks (custom_hooks.gd) and code-first story example (demo_story.gd)
 ├── timelines/     # Timeline project files (.vntl.json), including sakura_demo.vntl.json
-├── assets/        # Backgrounds, character sprites, music/audio, misc images, and UI theme
+├── assets/        # Backgrounds, character sprites, music/audio, shaders (.gdshader), misc images, and UI theme
 ├── runtime/       # Pre-built VinPlayer.exe runtime template (gitignored, built via export preset)
 ├── builds/        # Exported standalone games (gitignored)
 ├── tests/         # Automated headless regression test suite (run_tests.gd)
@@ -50,7 +52,9 @@ vin/
 Full guides and references live in [docs/](docs/README.md):
 
 - [Vin Studio User Guide](docs/studio-guide.md) — Workspace layout, asset importing, timeline editing, live preview, Play Mode, and keyboard shortcuts.
-- [Timeline Format & Clip Reference](docs/timeline-reference.md) — `.vntl.json` schema, all 32 clip types, timing and span rules, BBCode tags, and easing curves.
+- [Scene Flow Guide](docs/scene-flow.md) — Interactive node graph, drag-to-connect branching, reachability & broken-link diagnostics, and auto-layout.
+- [Shaders & Post-FX Guide](docs/shaders.md) — Built-in shader presets, screen/background/character targets, custom `.gdshader` uniforms, and GDScript usage.
+- [Timeline Format & Clip Reference](docs/timeline-reference.md) — `.vntl.json` schema, all 34 clip types, timing and span rules, BBCode tags, and easing curves.
 - [GDScript Scripting Guide](docs/scripting-guide.md) — Timeline script hooks, story variables, writing `VNScript` stories, and replay-safe scripting.
 - [Exporting Standalone Games](docs/exporting.md) — Building `VinPlayer.exe`, packing `game.pck`, manifest structure, and OS feature notes.
 - [Architecture Overview](docs/architecture.md) — Autoloads, boot routing, unified timeline evaluation, replay-based save/load, and multi-window design.
@@ -63,7 +67,7 @@ Run the headless regression suite from the command line:
 godot --headless --path . --script res://tests/run_tests.gd
 ```
 
-The suite covers timeline auto-cleanup boundaries, spanning/cutaway evaluation, JSON schema validation, Undo/Redo history, `MetaOS` safeguards and wallpaper backup recovery, immediate `wait_ms` cancellation, stretched dialogue single-execution, delayed-clip scene scoping, 1s timeline clock pacing, and replay-based save/load determinism.
+The suite covers timeline auto-cleanup boundaries, spanning/cutaway evaluation, JSON schema validation, Undo/Redo history, `MetaOS` safeguards and wallpaper backup recovery, Scene Flow graph analysis, built-in and custom shader uniform parsing, immediate `wait_ms` cancellation, stretched dialogue single-execution, delayed-clip scene scoping, 1s timeline clock pacing, and replay-based save/load determinism.
 
 ## License
 

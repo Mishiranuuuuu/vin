@@ -13,6 +13,8 @@ const KIND_PRIORITY := {
 	"hide_char": 25,
 	"move_char": 30,
 	"scale_char": 32,
+	"clear_shader": 34,
+	"set_shader": 36,
 	"stop_music": 40,
 	"play_music": 42,
 	"play_sound": 44,
@@ -122,8 +124,8 @@ static func get_max_executable_seq(clips: Array) -> int:
 			var end_inclusive := start + span - 1
 			if end_inclusive > max_seq:
 				max_seq = end_inclusive
-		# Stretched stateful OS/window clips perform auto-cleanup at `start + span`
-		if span > 1 and kind in ["create_sub_window", "change_wallpaper"]:
+		# Stretched stateful OS/window/shader clips perform auto-cleanup at `start + span`
+		if span > 1 and kind in ["create_sub_window", "change_wallpaper", "set_shader"]:
 			if start + span > max_seq:
 				max_seq = start + span
 		elif span > 1 and kind == "window_fullscreen" and bool(c.get("params", {}).get("enabled", false)):
@@ -148,6 +150,7 @@ static func evaluate_state_at(seq: Dictionary, target_seq: int, default_dialog_p
 	var active_fullscreen := false
 	var active_wallpaper := ""
 	var active_sub_windows: Dictionary = {} # id -> title
+	var active_shaders: Dictionary = {} # slot_key -> { shader, target, character, intensity, uniforms }
 	var vars: Dictionary = {}
 	var events: Array[String] = []
 
@@ -195,6 +198,14 @@ static func evaluate_state_at(seq: Dictionary, target_seq: int, default_dialog_p
 						active_wallpaper = ""
 						if is_current:
 							events.append("[SAFE] Auto-Restore Wallpaper" if safe_meta else "[FX] Auto-Restore Wallpaper")
+				"set_shader":
+					var stgt := String(p.get("target", "screen"))
+					var schar := String(p.get("character", ""))
+					var slot := ShaderLibrary.target_slot_key(stgt, schar)
+					if active_shaders.has(slot) and not _has_later_shader_clip(clips, slot, b):
+						active_shaders.erase(slot)
+						if is_current:
+							events.append("[FX] Auto-Clear Shader (%s)" % (schar if stgt == "character" else stgt.capitalize()))
 
 		# 2. Execute all clips STARTING at `b` in deterministic priority order
 		var starting_here: Array = sort_clips_by_priority(starts_at.get(b, []))
@@ -240,6 +251,28 @@ static func evaluate_state_at(seq: Dictionary, target_seq: int, default_dialog_p
 					var cn := String(p.get("character", "Sakura"))
 					if char_state.has(cn):
 						char_state[cn]["scale"] = float(p.get("scale", 1.0))
+				"set_shader":
+					var stgt := String(p.get("target", "screen"))
+					var schar := String(p.get("character", ""))
+					var slot := ShaderLibrary.target_slot_key(stgt, schar)
+					active_shaders[slot] = {
+						"shader": String(p.get("shader", "glitch")),
+						"target": stgt,
+						"character": schar,
+						"intensity": clampf(float(p.get("intensity", 0.65)), 0.0, 1.0),
+						"uniforms": (p.get("uniforms", {}) as Dictionary).duplicate(true),
+					}
+					if is_current:
+						events.append("[SHADER] " + TimelineData.get_clip_summary(clip))
+				"clear_shader":
+					var ctgt := String(p.get("target", "screen"))
+					var cchar := String(p.get("character", ""))
+					if ctgt == "all":
+						active_shaders.clear()
+					else:
+						active_shaders.erase(ShaderLibrary.target_slot_key(ctgt, cchar))
+					if is_current:
+						events.append("[SHADER] " + TimelineData.get_clip_summary(clip))
 				"stop_music":
 					active_bgm = ""
 					if is_current:
@@ -344,6 +377,23 @@ static func evaluate_state_at(seq: Dictionary, target_seq: int, default_dialog_p
 					if char_state.has(cn) and not _has_clip_for_char_at(starting_here, "scale_char", cn):
 						char_state[cn]["scale"] = float(p.get("scale", 1.0))
 
+		# 3c-2. Spanning Shaders (restores underlying spanning shader after a shorter cutaway ends!)
+		for c in continuing:
+			var ck := String(c.get("kind", ""))
+			if ck == "set_shader":
+				var sp: Dictionary = c.get("params", {})
+				var stgt := String(sp.get("target", "screen"))
+				var schar := String(sp.get("character", ""))
+				var slot := ShaderLibrary.target_slot_key(stgt, schar)
+				if not _has_shader_clip_for_slot_at(starting_here, slot):
+					active_shaders[slot] = {
+						"shader": String(sp.get("shader", "glitch")),
+						"target": stgt,
+						"character": schar,
+						"intensity": clampf(float(sp.get("intensity", 0.65)), 0.0, 1.0),
+						"uniforms": (sp.get("uniforms", {}) as Dictionary).duplicate(true),
+					}
+
 		# 3d. Spanning Audio (restores underlying BGM after a shorter cutaway BGM ends)
 		if not starting_kinds.has("play_music") and not starting_kinds.has("stop_music"):
 			var top_audio := _latest_of_kinds(continuing, ["play_music", "stop_music"])
@@ -408,6 +458,7 @@ static func evaluate_state_at(seq: Dictionary, target_seq: int, default_dialog_p
 		"fullscreen": active_fullscreen,
 		"wallpaper": active_wallpaper,
 		"sub_windows": active_sub_windows,
+		"shaders": active_shaders,
 		"vars": vars,
 		"events": events,
 	}
@@ -456,4 +507,30 @@ static func _has_later_clip(all_clips: Array, kind: String, sub_id: String, at_s
 			var sb := int(c.get("beat", 0))
 			if sb <= at_seq and at_seq < sb + get_clip_span(c):
 				return true
+	return false
+
+
+static func _has_shader_clip_for_slot_at(clips_here: Array, slot: String) -> bool:
+	for c in clips_here:
+		var k := String(c.get("kind", ""))
+		if k == "set_shader":
+			var p: Dictionary = c.get("params", {})
+			if ShaderLibrary.target_slot_key(String(p.get("target", "screen")), String(p.get("character", ""))) == slot:
+				return true
+		elif k == "clear_shader":
+			var p: Dictionary = c.get("params", {})
+			var ctgt := String(p.get("target", "screen"))
+			if ctgt == "all" or ShaderLibrary.target_slot_key(ctgt, String(p.get("character", ""))) == slot:
+				return true
+	return false
+
+
+static func _has_later_shader_clip(all_clips: Array, slot: String, at_seq: int) -> bool:
+	for c in all_clips:
+		if String(c.get("kind", "")) == "set_shader":
+			var p: Dictionary = c.get("params", {})
+			if ShaderLibrary.target_slot_key(String(p.get("target", "screen")), String(p.get("character", ""))) == slot:
+				var sb := int(c.get("beat", 0))
+				if sb <= at_seq and at_seq < sb + get_clip_span(c):
+					return true
 	return false

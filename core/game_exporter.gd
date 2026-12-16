@@ -12,11 +12,13 @@ const ASSET_SUBDIRS := [
 	"res://assets/characters",
 	"res://assets/audio",
 	"res://assets/images",
+	"res://assets/shaders",
 ]
 const ALLOWED_ASSET_EXTS := [
 	"png", "jpg", "jpeg", "webp",
 	"wav", "ogg", "mp3",
 	"ttf", "otf", "woff2",
+	"gdshader",
 	"txt", "json", "tres",
 ]
 

@@ -48,6 +48,7 @@ func _run_sequence(seq: Dictionary) -> String:
 
 	var max_beat := TimelineEvaluator.get_max_executable_seq(clips)
 	var open_sub_windows: Dictionary = {} # id -> true
+	var stretched_shaders: Dictionary = {} # slot -> true
 	var stretched_fullscreen_active := false
 	var stretched_wallpaper_active := false
 	var executed_blocking_ids: Dictionary = {} # prevents stretched say/narrator/choice from re-executing!
@@ -84,6 +85,14 @@ func _run_sequence(seq: Dictionary) -> String:
 						restore_wallpaper()
 						stretched_wallpaper_active = false
 						did_cleanup = true
+				"set_shader":
+					var stgt := String(p.get("target", "screen"))
+					var schar := String(p.get("character", ""))
+					var slot := ShaderLibrary.target_slot_key(stgt, schar)
+					if stretched_shaders.has(slot) and not TimelineEvaluator._has_later_shader_clip(clips, slot, beat):
+						clear_shader(stgt, schar, TimelineData.get_exit_ms(c))
+						stretched_shaders.erase(slot)
+						did_cleanup = true
 
 		# 2. Sort clips starting on `beat` in canonical priority order
 		var starting_here: Array = TimelineEvaluator.sort_clips_by_priority(starts_at.get(beat, []))
@@ -117,6 +126,18 @@ func _run_sequence(seq: Dictionary) -> String:
 				stretched_wallpaper_active = sp > 1
 			elif k == "restore_wallpaper":
 				stretched_wallpaper_active = false
+			elif k == "set_shader":
+				var slot := ShaderLibrary.target_slot_key(String(p.get("target", "screen")), String(p.get("character", "")))
+				if sp > 1:
+					stretched_shaders[slot] = true
+				else:
+					stretched_shaders.erase(slot)
+			elif k == "clear_shader":
+				var ctgt := String(p.get("target", "screen"))
+				if ctgt == "all":
+					stretched_shaders.clear()
+				else:
+					stretched_shaders.erase(ShaderLibrary.target_slot_key(ctgt, String(p.get("character", ""))))
 
 		# 3. Execute non-transform setup clips starting on `beat`
 		for c in setup_clips:
@@ -171,6 +192,15 @@ func _run_sequence(seq: Dictionary) -> String:
 					var cn := String(p.get("character", "Sakura"))
 					if not TimelineEvaluator._has_clip_for_char_at(starting_here, "scale_char", cn):
 						scale_char(cn, float(p.get("scale", 1.0)), 0, "LINEAR")
+				"set_shader":
+					var stgt := String(p.get("target", "screen"))
+					var schar := String(p.get("character", ""))
+					var slot := ShaderLibrary.target_slot_key(stgt, schar)
+					if not TimelineEvaluator._has_shader_clip_for_slot_at(starting_here, slot):
+						var cur_sh: Dictionary = _engine.active_shaders.get(slot, {})
+						var want_sh := String(p.get("shader", "glitch"))
+						if String(cur_sh.get("shader", "")) != want_sh:
+							set_shader(want_sh, stgt, schar, float(p.get("intensity", 0.65)), p.get("uniforms", {}), 0, "LINEAR")
 
 		# 4d. Audio cutaway-restore (AudioManager ignores if same track is already playing)
 		if not starting_kinds.has("play_music") and not starting_kinds.has("stop_music"):
@@ -363,6 +393,22 @@ func _execute_clip_now(kind: String, p: Dictionary, dur_ms: int) -> String:
 			)
 		"dialog_reset":
 			dialog_reset()
+		"set_shader":
+			set_shader(
+				String(p.get("shader", "glitch")),
+				String(p.get("target", "screen")),
+				String(p.get("character", "Sakura")),
+				float(p.get("intensity", 0.65)),
+				p.get("uniforms", {}),
+				dur_ms,
+				String(p.get("easing", "EASE_OUT_CUBIC"))
+			)
+		"clear_shader":
+			clear_shader(
+				String(p.get("target", "screen")),
+				String(p.get("character", "Sakura")),
+				dur_ms
+			)
 
 		"window_title":
 			window_title(String(p.get("title", "Vin")))

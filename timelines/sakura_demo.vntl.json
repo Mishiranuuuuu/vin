@@ -660,6 +660,10 @@
 								"target": "kinetic_demo"
 							},
 							{
+								"label": "Shader Support",
+								"target": "shader_demo"
+							},
+							{
 								"label": "End Demo",
 								"target": "ending"
 							}
@@ -678,8 +682,8 @@
 					"params": {
 						"character": "Sakura",
 						"duration_ms": 500.0,
-						"easing": "EASE_OUT_ELASTIC",
-						"scale": 1.2
+						"easing": "LINEAR",
+						"scale": 1.05
 					},
 					"span": 3,
 					"track": "char_sakura"
@@ -801,6 +805,808 @@
 					"id": "bg",
 					"name": "Background & UI",
 					"type": "background"
+				},
+				{
+					"color": "#f59e0b",
+					"id": "meta",
+					"name": "Window / 4th Wall",
+					"type": "meta"
+				},
+				{
+					"color": "#a78bfa",
+					"id": "audio",
+					"name": "Audio",
+					"type": "audio"
+				},
+				{
+					"color": "#38bdf8",
+					"id": "script",
+					"name": "Script Hooks",
+					"type": "script"
+				}
+			]
+		},
+		"shader_demo": {
+			"clips": [
+				{
+					"beat": 0,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_bg0",
+					"kind": "scene",
+					"params": {
+						"background": "council"
+					},
+					"span": 13,
+					"track": "bg"
+				},
+				{
+					"beat": 0,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_c0",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_smug",
+						"scale": 0.8,
+						"x": 100.0,
+						"y": 50.0
+					},
+					"span": 1,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 0,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_d0",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Oh, you want to see the shaders? Hold on—I found the FX controls backstage."
+					},
+					"span": 1,
+					"track": "dialogue"
+				},
+				{
+					"beat": 1,
+					"duration_ms": 450,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_fx1",
+					"kind": "set_shader",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 450.0,
+						"easing": "EASE_OUT_CUBIC",
+						"intensity": 0.78,
+						"shader": "blur",
+						"target": "background",
+						"uniforms": {
+							"radius": 8.5
+						}
+					},
+					"span": 1,
+					"track": "fx"
+				},
+				{
+					"beat": 1,
+					"duration_ms": 450,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_sc1",
+					"kind": "scale_char",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 450.0,
+						"easing": "EASE_OUT_CUBIC",
+						"scale": 0.92
+					},
+					"span": 1,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 1,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_c1",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_smile",
+						"scale": -1.0,
+						"x": -1.0,
+						"y": -1.0
+					},
+					"span": 1,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 1,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_d1",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "First up: background [color=#e879f9]Blur[/color]. Instant confession lighting. Notice how I stay sharp while the classroom melts away?"
+					},
+					"span": 1,
+					"track": "dialogue"
+				},
+				{
+					"beat": 2,
+					"duration_ms": 300,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_clr2",
+					"kind": "clear_shader",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 300.0,
+						"target": "background"
+					},
+					"span": 1,
+					"track": "fx"
+				},
+				{
+					"beat": 2,
+					"duration_ms": 500,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_fx2",
+					"kind": "set_shader",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 500.0,
+						"easing": "EASE_OUT_CUBIC",
+						"intensity": 0.85,
+						"shader": "flashback",
+						"target": "screen",
+						"uniforms": {
+							"grain": 0.3,
+							"warmth": 0.9
+						}
+					},
+					"span": 1,
+					"track": "fx"
+				},
+				{
+					"beat": 2,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_c2",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_sad",
+						"scale": -1.0,
+						"x": -1.0,
+						"y": -1.0
+					},
+					"span": 1,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 2,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_d2",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Slap on [color=#ffd166]Flashback[/color] and suddenly it's a tragic memory from three summers ago... I still miss that vending machine sandwich."
+					},
+					"span": 1,
+					"track": "dialogue"
+				},
+				{
+					"beat": 3,
+					"duration_ms": 450,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_fx3",
+					"kind": "set_shader",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 450.0,
+						"easing": "EASE_OUT_CUBIC",
+						"intensity": 0.55,
+						"shader": "wave_distort",
+						"target": "screen",
+						"uniforms": {
+							"frequency": 20.0,
+							"speed": 3.5
+						}
+					},
+					"span": 1,
+					"track": "fx"
+				},
+				{
+					"beat": 3,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_c3",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_awkward",
+						"scale": -1.0,
+						"x": -1.0,
+						"y": -1.0
+					},
+					"span": 1,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 3,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_d3",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Whoa—okay, [wave amp=18 freq=5]Wave Distort[/wave] turns the room into a fever dream. Don't stare at the chalkboard too long."
+					},
+					"span": 1,
+					"track": "dialogue"
+				},
+				{
+					"beat": 4,
+					"duration_ms": 400,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_fx4",
+					"kind": "set_shader",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 400.0,
+						"easing": "EASE_OUT_CUBIC",
+						"intensity": 0.8,
+						"shader": "crt_vhs",
+						"target": "screen",
+						"uniforms": {
+							"jitter": 0.45,
+							"scanlines": 240.0
+						}
+					},
+					"span": 1,
+					"track": "fx"
+				},
+				{
+					"beat": 4,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_c4",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_happy",
+						"scale": -1.0,
+						"x": -1.0,
+						"y": -1.0
+					},
+					"span": 1,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 4,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_d4",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Now we're talking! Full 1998 late-night OVA mode with [color=#70bafa]CRT / VHS[/color] scanlines and tape jitter."
+					},
+					"span": 1,
+					"track": "dialogue"
+				},
+				{
+					"beat": 5,
+					"duration_ms": 500,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_fx5",
+					"kind": "set_shader",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 500.0,
+						"easing": "EASE_OUT_CUBIC",
+						"intensity": 0.82,
+						"shader": "vignette",
+						"target": "screen",
+						"uniforms": {
+							"softness": 0.4,
+							"tint": "#04020a"
+						}
+					},
+					"span": 1,
+					"track": "fx"
+				},
+				{
+					"beat": 5,
+					"duration_ms": 550,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_m5",
+					"kind": "move_char",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 550.0,
+						"easing": "EASE_IN_OUT_CUBIC",
+						"x": 380.0,
+						"y": 50.0
+					},
+					"span": 1,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 5,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_c5",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_neutral",
+						"scale": -1.0,
+						"x": -1.0,
+						"y": -1.0
+					},
+					"span": 1,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 5,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_d5",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Wait... who dimmed the corners? [b]Vignette[/b] flips a sunny classroom into a horror route real fast."
+					},
+					"span": 1,
+					"track": "dialogue"
+				},
+				{
+					"beat": 6,
+					"duration_ms": 400,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_fx6",
+					"kind": "set_shader",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 400.0,
+						"easing": "EASE_OUT_CUBIC",
+						"intensity": 0.92,
+						"shader": "silhouette",
+						"target": "character",
+						"uniforms": {
+							"fill_tint": "#0c0f18",
+							"outline_size": 4.0,
+							"rim_tint": "#70bafa"
+						}
+					},
+					"span": 1,
+					"track": "fx"
+				},
+				{
+					"beat": 6,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_c6",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_smug",
+						"scale": -1.0,
+						"x": -1.0,
+						"y": -1.0
+					},
+					"span": 1,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 6,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_d6",
+					"kind": "say",
+					"params": {
+						"speaker": "???",
+						"text": "Pair that with a character-only [color=#70bafa]Silhouette[/color] shader and bam—instant mysterious rival before the big reveal."
+					},
+					"span": 1,
+					"track": "dialogue"
+				},
+				{
+					"beat": 7,
+					"duration_ms": 300,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_clr7",
+					"kind": "clear_shader",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 300.0,
+						"target": "screen"
+					},
+					"span": 1,
+					"track": "fx"
+				},
+				{
+					"beat": 7,
+					"duration_ms": 400,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_fx7",
+					"kind": "set_shader",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 400.0,
+						"easing": "EASE_OUT_CUBIC",
+						"intensity": 0.82,
+						"shader": "hologram",
+						"target": "character",
+						"uniforms": {
+							"scan_speed": 5.0,
+							"tint": "#4dd6ff"
+						}
+					},
+					"span": 1,
+					"track": "fx"
+				},
+				{
+					"beat": 7,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_c7",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_surprised",
+						"scale": -1.0,
+						"x": -1.0,
+						"y": -1.0
+					},
+					"span": 1,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 7,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_d7",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Hey, why am I translucent?! With [color=#4dd6ff]Hologram[/color] targeting just me, the background stays totally untouched!"
+					},
+					"span": 1,
+					"track": "dialogue"
+				},
+				{
+					"beat": 8,
+					"duration_ms": 250,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_clr8",
+					"kind": "clear_shader",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 250.0,
+						"target": "character"
+					},
+					"span": 1,
+					"track": "fx"
+				},
+				{
+					"beat": 8,
+					"duration_ms": 350,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_fx8",
+					"kind": "set_shader",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 350.0,
+						"easing": "EASE_OUT_CUBIC",
+						"intensity": 0.85,
+						"shader": "chromatic",
+						"target": "screen",
+						"uniforms": {
+							"spread": 14.0
+						}
+					},
+					"span": 1,
+					"track": "fx"
+				},
+				{
+					"beat": 8,
+					"duration_ms": 350,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_wk8",
+					"kind": "window_shake",
+					"params": {
+						"duration_ms": 350.0,
+						"intensity": 10.0
+					},
+					"span": 1,
+					"track": "meta"
+				},
+				{
+					"beat": 8,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_c8",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_scared",
+						"scale": -1.0,
+						"x": -1.0,
+						"y": -1.0
+					},
+					"span": 1,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 8,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_d8",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "[shake rate=18 level=5]Okay, okay, I pulled too many sliders—Chromatic Aberration is splitting my glasses in three![/shake]"
+					},
+					"span": 1,
+					"track": "dialogue"
+				},
+				{
+					"beat": 9,
+					"duration_ms": 300,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_fx9",
+					"kind": "set_shader",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 300.0,
+						"easing": "EASE_OUT_CUBIC",
+						"intensity": 0.82,
+						"shader": "glitch",
+						"target": "screen",
+						"uniforms": {
+							"block_size": 32.0,
+							"speed": 9.0
+						}
+					},
+					"span": 1,
+					"track": "fx"
+				},
+				{
+					"beat": 9,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_c9",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_angry",
+						"scale": -1.0,
+						"x": -1.0,
+						"y": -1.0
+					},
+					"span": 1,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 9,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_d9",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "[shake rate=22 level=6]G-Glitch too?! Somebody grab the mouse before the timeline eats the classroom![/shake]"
+					},
+					"span": 1,
+					"track": "dialogue"
+				},
+				{
+					"beat": 10,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_c10",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_happy",
+						"scale": -1.0,
+						"x": -1.0,
+						"y": -1.0
+					},
+					"span": 1,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 10,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_d10",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Oh! And this pixelated look isn't even built-in—drop any custom [color=#e879f9].gdshader[/color] into assets/shaders/ and Vin Studio builds its sliders automatically."
+					},
+					"span": 1,
+					"track": "dialogue"
+				},
+				{
+					"beat": 11,
+					"duration_ms": 500,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_clr11",
+					"kind": "clear_shader",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 500.0,
+						"target": "all"
+					},
+					"span": 1,
+					"track": "fx"
+				},
+				{
+					"beat": 11,
+					"duration_ms": 450,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_m11",
+					"kind": "move_char",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 450.0,
+						"easing": "EASE_IN_OUT_CUBIC",
+						"x": 100.0,
+						"y": 50.0
+					},
+					"span": 1,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 11,
+					"duration_ms": 450,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_sc11",
+					"kind": "scale_char",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 450.0,
+						"easing": "EASE_OUT_CUBIC",
+						"scale": 0.8
+					},
+					"span": 1,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 11,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_c11",
+					"kind": "show_char",
+					"params": {
+						"character": "Sakura",
+						"image": "demo_girl_smile",
+						"scale": -1.0,
+						"x": -1.0,
+						"y": -1.0
+					},
+					"span": 1,
+					"track": "char_sakura"
+				},
+				{
+					"beat": 11,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_d11",
+					"kind": "say",
+					"params": {
+						"speaker": "Sakura",
+						"text": "Phew... back to crisp 1080p. Well, 720p. Try mixing your own shaders on the FX track—taking you back to the menu!"
+					},
+					"span": 1,
+					"track": "dialogue"
+				},
+				{
+					"beat": 12,
+					"duration_ms": 0,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "sh_jmp12",
+					"kind": "jump",
+					"params": {
+						"target": "intro"
+					},
+					"span": 1,
+					"track": "dialogue"
+				},
+				{
+					"beat": 10,
+					"duration_ms": 300,
+					"enter_ms": 200,
+					"exit_ms": 0,
+					"id": "clip_195906_2",
+					"kind": "set_shader",
+					"params": {
+						"character": "Sakura",
+						"duration_ms": 300,
+						"easing": "EASE_OUT_CUBIC",
+						"intensity": 0.59,
+						"shader": "pixelate",
+						"target": "screen",
+						"uniforms": {}
+					},
+					"span": 1,
+					"track": "fx"
+				}
+			],
+			"tracks": [
+				{
+					"color": "#4f86f7",
+					"id": "dialogue",
+					"name": "Dialogue",
+					"type": "dialogue"
+				},
+				{
+					"color": "#f472b6",
+					"id": "char_sakura",
+					"name": "Sakura",
+					"type": "character"
+				},
+				{
+					"color": "#34d399",
+					"id": "bg",
+					"name": "Background & UI",
+					"type": "background"
+				},
+				{
+					"color": "#e879f9",
+					"id": "fx",
+					"name": "Shaders & FX",
+					"type": "fx"
 				},
 				{
 					"color": "#f59e0b",

@@ -8,7 +8,7 @@ The studio is split into five resizable areas:
 
 1. **Top Menu & Run Bar**: Project file actions, Save indicator (`Save*` when unsaved), scene selector, Undo/Redo, `Safe FX` toggle, Quick Start help (`?`), **Test Scene**, and **Play Game**.
 2. **Left Dock — Asset & FX Bin**: Searchable catalog split into three tabs (`Story`, `Assets`, `4th Wall`).
-3. **Center Dock — Live 16:9 Stage Preview**: Interactive 1280×720 stage viewport with an integrated playback transport bar directly underneath.
+3. **Center Dock — Stage & Scene Flow Tabs**: Switch between the interactive 1280×720 **Stage** preview (`Alt+1`) and the visual **Scene Flow** node graph (`Alt+2`, see [Scene Flow Guide](scene-flow.md)).
 4. **Right Dock — Context Inspector**: Shows project/scene overview and quick-add buttons when no clip is selected, or full property and timing controls for the selected clip.
 5. **Bottom Dock — Multi-Track Timeline**: Beat/second ruler, color-coded tracks, clip blocks with duration bars and exit ramps, drag-and-drop placement, and zoom controls.
 
@@ -23,7 +23,7 @@ Use the **File** menu in the top-left bar:
 - **New Project**: Starts an empty project (`intro` scene) at `user://new_story.vntl.json`.
 - **Open Project...**: Loads any `.vntl.json` or `.json` timeline file. You can also drop a `.json` timeline file directly onto the Vin Studio window to open it.
 - **Save (`Ctrl+S`) / Save As...**: Writes the current project to disk as formatted JSON.
-- **Import Background(s) / Character Sprite(s) / Audio**: Copies media files into `res://assets/`.
+- **Import Background(s) / Character Sprite(s) / Audio / Shader (`.gdshader`)**: Copies media or shader files into `res://assets/`.
 - **Export Game (`.exe` + `.pck`)...**: Opens the standalone game exporter (see [Exporting Standalone Games](exporting.md)).
 
 ### Scenes (Sequences)
@@ -34,7 +34,20 @@ From the **Scene** dropdown in the top bar:
 
 - Select a scene from the dropdown to switch timelines.
 - Click **+** to create a new scene.
-- Click the **⋯** menu to **Rename Scene**, **Duplicate Scene**, or **Delete Scene** (at least one scene must remain).
+- Click the **⋯** menu to **Rename Scene** (automatically rewires all incoming `jump` and `choice` references), **Duplicate Scene**, **Set as Start Scene**, or **Delete Scene** (at least one scene must remain).
+
+### Scene Flow Graph (`Alt+2`)
+
+Switch the center workspace to **Scene Flow** to view and edit how every scene in your project connects:
+
+- **Visual node cards**: Displays every scene with dialogue/choice counts, duration, active background, and status badges (`START`, `END`, `UNREACHABLE`, `SCRIPT`).
+- **Curved connection arrows**: Indigo arrows for `choice` branches (with option labels), cyan arrows for `jump` clips, dashed loop-back curves, and red dashed arrows to **Missing Scene** ghost cards (click any ghost card to create that scene immediately).
+- **Direct graph editing**:
+  - **Click** a scene card to inspect its timeline below; **double-click** to open it in **Stage**.
+  - **Click an arrow's label pill** to jump straight to that `jump` or `choice` clip in the timeline and Inspector.
+  - **Drag from a card's right `+` port onto another scene** to wire a new `jump` clip or `choice` option between them.
+  - **Drag cards** to arrange your layout (saved in the `.vntl.json` under `graph_layout`), or click **Auto Layout** / **Fit View** in the Scene Flow toolbar.
+  - **Right-click** any scene card to open, test, set as start, rename, duplicate, or delete it.
 
 ---
 
@@ -48,13 +61,15 @@ The **Assets** tab in the left dock automatically scans:
 | Character Sprites | `res://assets/characters/` | `.png`, `.jpg`, `.jpeg`, `.webp` | `show_char` |
 | Music / Audio | `res://assets/audio/music/` | `.wav`, `.ogg`, `.mp3` | `play_music` |
 | Wallpapers / Images | `res://assets/images/` | `.png`, `.jpg`, `.jpeg`, `.webp` | `change_wallpaper` |
+| Shaders | `res://assets/shaders/` | `.gdshader` (plus 9 built-in presets) | `set_shader` |
 
 You can add new assets in three ways:
 
-1. Click **+ BG**, **+ Char**, **+ Audio**, or **+ Image** at the top of the **Assets** tab.
+1. Click **+ BG**, **+ Char**, **+ Audio**, **+ Image**, or **+ Shader (`.gdshader`)** at the top of the **Assets** tab.
 2. Choose **File → Import ...** from the top menu.
 3. **Drag files from your OS file explorer** straight onto the Vin Studio window:
    - Audio files (`.wav`, `.ogg`, `.mp3`) are copied into `assets/audio/music/` immediately.
+   - Shader files (`.gdshader`) are copied into `assets/shaders/` immediately.
    - Image files (`.png`, `.jpg`, `.jpeg`, `.webp`) open a prompt asking whether to import them into Backgrounds, Character Sprites, or Wallpapers / Misc Images.
 
 Use the **Open Folder** button to view `assets/` in your file explorer, **Refresh** to rescan manually added files, or the play/stop button beside any audio track to audition it in place.
@@ -67,11 +82,12 @@ The search bar at the bottom of the left dock filters items across all three tab
 
 ### Tracks
 
-Every new scene starts with six color-coded tracks:
+Every new scene starts with seven color-coded tracks:
 
 - **Dialogue** (`dialogue`) — `say`, `narrator`, `choice`, `jump`, `wait`
 - **Sakura** (`character`) — `show_char`, `move_char`, `scale_char`, `hide_char`
 - **Background & UI** (`background`) — `scene`, `dialog_slide`, `dialog_reset`
+- **Shaders & FX** (`fx`) — `set_shader`, `clear_shader` (see [Shaders & Post-FX Guide](shaders.md))
 - **Window / 4th Wall** (`meta`) — window animations, floating sub-windows, OS interactions
 - **Audio** (`audio`) — `play_music`, `stop_music`, `play_sound`
 - **Script Hooks** (`script`) — `call_script`, `set_var`
@@ -82,7 +98,7 @@ Click **Character Track** in the timeline toolbar to add extra character lanes (
 
 - **Click a card** in the left dock (or Quick Add in the idle Inspector) to insert it at the current playhead position on its default track.
 - **Drag and drop** any card from the left dock onto a specific track and second.
-- **Double-click an empty timeline cell** to insert the default clip for that track type (`say`, `show_char`, `scene`, `window_shake`, `play_music`, or `call_script`).
+- **Double-click an empty timeline cell** to insert the default clip for that track type (`say`, `show_char`, `scene`, `set_shader`, `window_shake`, `play_music`, or `call_script`).
 - **Right-click a clip** to duplicate it, nudge it `-1s` or `+1s`, or delete it.
 - **Right-click an empty cell** to add common clips, insert a blank `1s` gap (shifting later clips right), or remove `1s` (deleting clips at that second and shifting later clips left).
 - **Drag a clip horizontally** to reposition its start time. Movement snaps to a `0.25s` grid and magnetically snaps to the playhead and other clip start/end edges (highlighted with a cyan guide line).
@@ -121,6 +137,7 @@ When a **clip is selected**, the Inspector shows:
   - **Quick Placement** (`Off-L`, `Left`, `Center`, `Right`, `Off-R`) and **Scale presets** (`0.6x`, `0.8x`, `1.0x`, `1.2x`) for characters, plus toggles to keep the character's current position or scale when only changing expressions.
   - **Resolution presets** (`1280×720`, `960×540`, `640×360`) for `resize_window`.
   - **Choice editor** to add/remove options and pick target scenes from a dropdown.
+  - **Shader parameter editors** with live sliders, toggles, and color pickers for all 9 built-in presets and custom `.gdshader` uniforms.
   - **Listen / Stop** preview buttons on audio clips.
 - **Duplicate** and **Delete** action buttons at the bottom.
 
@@ -166,6 +183,7 @@ The top-right player toolbar also gives mouse access to **Auto**, **History**, *
 
 | Shortcut | Action |
 | --- | --- |
+| `Alt + 1` / `Alt + 2` | Switch center viewport between **Stage** and **Scene Flow** |
 | `Space` | Toggle inline Auto-Preview playback |
 | `Left` / `Right` | Step playhead backward / forward 1 second |
 | `Home` | Jump playhead to `0.0s` |

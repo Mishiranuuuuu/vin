@@ -34,7 +34,9 @@ var _bin_tabs: TabContainer
 var _timeline: TimelineView
 var _tl_scroll: ScrollContainer
 var _zoom_slider: HSlider
+var _center_tabs: TabContainer
 var _stage: StagePreview
+var _scene_flow: SceneFlowView
 var _inspector: ClipInspector
 var _play_btn: Button
 
@@ -118,6 +120,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 
+		if ke.alt_pressed and ke.keycode == KEY_1:
+			if is_instance_valid(_center_tabs):
+				_center_tabs.current_tab = 0
+			get_viewport().set_input_as_handled()
+			return
+		if ke.alt_pressed and ke.keycode == KEY_2:
+			if is_instance_valid(_center_tabs):
+				_center_tabs.current_tab = 1
+			get_viewport().set_input_as_handled()
+			return
+
 		if typing:
 			return
 
@@ -193,23 +206,8 @@ func _build_studio_ui() -> void:
 	hsplit_right.size_flags_stretch_ratio = 1.0
 	hsplit_left.add_child(hsplit_right)
 
-	# Center: Live 16:9 Stage Preview + Integrated Transport Bar
-	_stage = StagePreview.new()
-	_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_stage.size_flags_stretch_ratio = 1.0
-	_stage.custom_minimum_size = Vector2(430, 0)
-	_stage.character_moved_on_canvas.connect(_on_canvas_character_moved)
-	_stage.character_scaled_on_canvas.connect(_on_canvas_character_scaled)
-	_stage.dialog_moved_on_canvas.connect(_on_canvas_dialog_moved)
-	_stage.step_first_requested.connect(func(): _set_beat(0))
-	_stage.step_prev_requested.connect(func(): _set_beat(maxi(0, current_beat - 1)))
-	_stage.step_next_requested.connect(func(): _set_beat(current_beat + 1))
-	_stage.toggle_preview_requested.connect(func(): _toggle_auto_preview(not _auto_preview_playing))
-	_stage.preview_step_finished.connect(_on_preview_step_finished)
-	_stage.preview_choice_selected.connect(_on_preview_choice_selected)
-	_stage.preview_progress_changed.connect(_on_preview_progress_changed)
-	hsplit_right.add_child(_stage)
+	# Center: Switchable Stage Preview | Scene Flow Node Graph
+	_build_center_workspace(hsplit_right)
 
 	_build_right_inspector(hsplit_right)
 
@@ -260,6 +258,7 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	fp.add_item("Import Background(s)...", 5)
 	fp.add_item("Import Character Sprite(s)...", 6)
 	fp.add_item("Import Audio (BGM / SFX)...", 7)
+	fp.add_item("Import Shader (.gdshader)...", 8)
 	fp.add_separator()
 	fp.add_item("Export Game (.exe + .pck)...", 4)
 	fp.id_pressed.connect(_on_file_menu_id)
@@ -322,6 +321,7 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	var sp := scene_more.get_popup()
 	sp.add_item("Rename Scene...", 0)
 	sp.add_item("Duplicate Scene", 1)
+	sp.add_item("Set as Start Scene", 3)
 	sp.add_separator()
 	sp.add_item("Delete Scene", 2)
 	sp.id_pressed.connect(_on_scene_menu_id)
@@ -423,6 +423,67 @@ func _build_left_bin(parent: HSplitContainer) -> void:
 	_bin_search.clear_button_enabled = true
 	_bin_search.text_changed.connect(_filter_bin_items)
 	bin_vbox.add_child(_bin_search)
+
+
+func _build_center_workspace(parent: HSplitContainer) -> void:
+	_center_tabs = TabContainer.new()
+	_center_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_center_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_center_tabs.size_flags_stretch_ratio = 1.0
+	_center_tabs.custom_minimum_size = Vector2(430, 0)
+	_center_tabs.tab_changed.connect(_on_center_tab_changed)
+	parent.add_child(_center_tabs)
+
+	# Tab 0: Live 16:9 Stage Preview + Integrated Transport Bar
+	_stage = StagePreview.new()
+	_stage.name = "Stage"
+	_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_stage.character_moved_on_canvas.connect(_on_canvas_character_moved)
+	_stage.character_scaled_on_canvas.connect(_on_canvas_character_scaled)
+	_stage.dialog_moved_on_canvas.connect(_on_canvas_dialog_moved)
+	_stage.step_first_requested.connect(func(): _set_beat(0))
+	_stage.step_prev_requested.connect(func(): _set_beat(maxi(0, current_beat - 1)))
+	_stage.step_next_requested.connect(func(): _set_beat(current_beat + 1))
+	_stage.toggle_preview_requested.connect(func(): _toggle_auto_preview(not _auto_preview_playing))
+	_stage.preview_step_finished.connect(_on_preview_step_finished)
+	_stage.preview_choice_selected.connect(_on_preview_choice_selected)
+	_stage.preview_progress_changed.connect(_on_preview_progress_changed)
+	_center_tabs.add_child(_stage)
+	_center_tabs.set_tab_title(0, "Stage")
+	_center_tabs.set_tab_icon(0, StudioIcons.get_icon("monitor", 13, StudioTheme.COL_TEXT_MUTED))
+
+	# Tab 1: Interactive Scene Flow Node Graph
+	_scene_flow = SceneFlowView.new()
+	_scene_flow.name = "Scene Flow"
+	_scene_flow.scene_selected.connect(func(sn: String): _switch_to_scene(sn))
+	_scene_flow.scene_open_in_stage_requested.connect(func(sn: String):
+		_switch_to_scene(sn)
+		_center_tabs.current_tab = 0
+	)
+	_scene_flow.scene_test_requested.connect(func(sn: String): _launch_play_mode(sn))
+	_scene_flow.scene_set_start_requested.connect(_set_start_sequence)
+	_scene_flow.scene_rename_requested.connect(func(sn: String):
+		_switch_to_scene(sn)
+		_prompt_rename_sequence()
+	)
+	_scene_flow.scene_duplicate_requested.connect(func(sn: String):
+		_switch_to_scene(sn)
+		_duplicate_current_sequence()
+	)
+	_scene_flow.scene_delete_requested.connect(func(sn: String):
+		_switch_to_scene(sn)
+		_prompt_delete_sequence()
+	)
+	_scene_flow.create_scene_requested.connect(_prompt_new_sequence)
+	_scene_flow.create_missing_scene_requested.connect(_create_named_sequence)
+	_scene_flow.connect_scenes_requested.connect(_on_scene_flow_connect_scenes)
+	_scene_flow.edge_clip_selected.connect(_on_scene_flow_edge_selected)
+	_scene_flow.node_position_changed.connect(_on_scene_flow_node_moved)
+	_scene_flow.auto_layout_requested.connect(_on_scene_flow_auto_layout)
+	_center_tabs.add_child(_scene_flow)
+	_center_tabs.set_tab_title(1, "Scene Flow")
+	_center_tabs.set_tab_icon(1, StudioIcons.get_icon("branch", 13, StudioTheme.COL_TEXT_MUTED))
 
 
 func _build_right_inspector(parent: HSplitContainer) -> void:
@@ -643,6 +704,7 @@ Keyboard Shortcuts:
 - Ctrl + D            Duplicate selected clip
 - Delete / Backspace  Delete selected clip
 - Escape              Deselect clip (show Scene Overview)
+- Alt + 1 / Alt + 2   Switch between Stage and Scene Flow
 - Ctrl + S            Save project"""
 	add_child(_help_dialog)
 
@@ -710,10 +772,12 @@ func _add_bar_btn(parent: HBoxContainer, label_text: String, icon_name: String, 
 
 func _scan_assets(preserve_tab: bool = false, switch_to_assets: bool = false) -> void:
 	AssetLoader.clear_cache()
+	ShaderLibrary.clear_cache()
 	_asset_catalog["backgrounds"] = _list_names_in_dir("res://assets/backgrounds", [".png", ".jpg", ".jpeg", ".webp"])
 	_asset_catalog["characters"] = _list_names_in_dir("res://assets/characters", [".png", ".jpg", ".jpeg", ".webp"])
 	_asset_catalog["images"] = _list_names_in_dir("res://assets/images", [".png", ".jpg", ".jpeg", ".webp"])
 	_asset_catalog["audio"] = _list_names_in_dir("res://assets/audio/music", [".wav", ".ogg", ".mp3"])
+	_asset_catalog["shaders"] = ShaderLibrary.list_custom_shaders()
 	var prev_tab := _bin_tabs.current_tab if is_instance_valid(_bin_tabs) and _bin_tabs.get_tab_count() > 0 else 0
 	_rebuild_bin_tabs()
 	if is_instance_valid(_bin_tabs) and _bin_tabs.get_tab_count() > 1:
@@ -721,6 +785,8 @@ func _scan_assets(preserve_tab: bool = false, switch_to_assets: bool = false) ->
 			_bin_tabs.current_tab = 1
 		elif preserve_tab and prev_tab >= 0 and prev_tab < _bin_tabs.get_tab_count():
 			_bin_tabs.current_tab = prev_tab
+	if is_instance_valid(_bin_search) and not _bin_search.text.is_empty():
+		_filter_bin_items(_bin_search.text)
 	if is_instance_valid(_inspector):
 		_inspector.set_asset_catalog(_asset_catalog)
 		if not selected_clip_id.is_empty():
@@ -748,6 +814,7 @@ func _list_names_in_dir(dir_path: String, exts: Array[String]) -> Array[String]:
 
 func _rebuild_bin_tabs() -> void:
 	for c in _bin_tabs.get_children():
+		_bin_tabs.remove_child(c)
 		c.queue_free()
 	_bin_sections.clear()
 
@@ -782,6 +849,10 @@ func _rebuild_bin_tabs() -> void:
 		["Play Music (BGM)", {"kind": "play_music"}, "#a78bfa", "Start background music track", "music"],
 		["Stop Music", {"kind": "stop_music"}, "#a78bfa", "Silence active background music", "music_off"],
 		["Play Sound (SFX)", {"kind": "play_sound"}, "#a78bfa", "Trigger a one-shot sound", "sound"],
+	])
+	_add_bin_section(story_box, "SHADERS & VISUAL FX", [
+		["Apply Shader FX", {"kind": "set_shader"}, "#e879f9", "Glitch, CRT, Blur, Vignette, or custom .gdshader", "sparkles"],
+		["Clear Shader FX", {"kind": "clear_shader"}, "#e879f9", "Fade out & remove active shader", "close"],
 	])
 	_add_bin_section(story_box, "SCRIPTING", [
 		["Call GDScript Hook", {"kind": "call_script"}, "#38bdf8", "Run custom GDScript function", "code"],
@@ -829,6 +900,18 @@ func _rebuild_bin_tabs() -> void:
 	if not img_entries.is_empty():
 		_add_bin_thumb_grid(assets_box, "WALLPAPERS / IMAGES", img_entries)
 
+	var shader_entries: Array = []
+	for sh_item in ShaderLibrary.list_all_shaders():
+		var sid := String(sh_item["id"])
+		shader_entries.append([
+			String(sh_item["label"]),
+			{"kind": "set_shader", "params": {"shader": sid, "target": String(sh_item["default_target"]), "intensity": 0.65}},
+			"#e879f9",
+			String(sh_item["description"]),
+			"sparkles",
+		])
+	_add_bin_section(assets_box, "SHADERS & POST-FX", shader_entries)
+
 	# Tab 3: Fourth-Wall & Window FX
 	var meta_scroll := _make_bin_tab("4th Wall")
 	var meta_box := meta_scroll.get_child(0) as VBoxContainer
@@ -872,6 +955,7 @@ func _make_bin_tab(tab_title: String) -> ScrollContainer:
 	vb.add_theme_constant_override("separation", 6)
 	sc.add_child(vb)
 	_bin_tabs.add_child(sc)
+	_bin_tabs.set_tab_title(_bin_tabs.get_tab_count() - 1, tab_title)
 	return sc
 
 
@@ -1088,6 +1172,7 @@ func _load_project_into_ui(preferred_seq: String = "") -> void:
 	selected_clip_id = ""
 	_refresh_sequence_dropdown()
 	_refresh_all()
+	_refresh_scene_flow(true)
 
 
 func _refresh_sequence_dropdown() -> void:
@@ -1133,6 +1218,31 @@ func _refresh_all() -> void:
 	_timeline.set_sequence(seq, current_beat, selected_clip_id)
 	_refresh_stage()
 	_sync_inspector()
+	_refresh_scene_flow(false)
+
+
+func _refresh_scene_flow(refit: bool = false) -> void:
+	if not is_instance_valid(_scene_flow):
+		return
+	var g := _scene_flow.update_graph(project, current_seq_name, refit)
+	if is_instance_valid(_center_tabs) and _center_tabs.get_tab_count() >= 2:
+		var broken := int(g.get("broken_link_count", 0))
+		var unreach := int(g.get("unreachable_count", 0))
+		var title := "Scene Flow"
+		if broken > 0:
+			title += " (%d!)" % broken
+		elif unreach > 0:
+			title += " (%d)" % unreach
+		_center_tabs.set_tab_title(1, title)
+
+
+func _on_center_tab_changed(tab_idx: int) -> void:
+	if tab_idx == 1:
+		if _auto_preview_playing:
+			_toggle_auto_preview(false)
+		_refresh_scene_flow(false)
+		if is_instance_valid(_scene_flow):
+			_scene_flow.call_deferred("fit_view")
 
 
 func _sync_inspector() -> void:
@@ -1229,6 +1339,7 @@ func _on_empty_cell_double_clicked(track_id: String, beat: int) -> void:
 			match String(t.get("type", "")):
 				"character": kind = "show_char"
 				"background": kind = "scene"
+				"fx": kind = "set_shader"
 				"meta": kind = "window_shake"
 				"audio": kind = "play_music"
 				"script": kind = "call_script"
@@ -1254,6 +1365,7 @@ func _on_inspector_clip_changed(_clip_id: String) -> void:
 	_mark_dirty()
 	_timeline.set_sequence(_get_current_sequence(), current_beat, selected_clip_id)
 	_refresh_stage()
+	_refresh_scene_flow(false)
 
 
 func _on_timeline_clip_modified(_clip_id: String) -> void:
@@ -1262,6 +1374,7 @@ func _on_timeline_clip_modified(_clip_id: String) -> void:
 	if not clip.is_empty():
 		_inspector.inspect_clip(clip)
 	_refresh_stage()
+	_refresh_scene_flow(false)
 
 
 func _duplicate_clip(clip_id: String) -> void:
@@ -1406,6 +1519,7 @@ func _on_file_menu_id(id: int) -> void:
 		5: _open_asset_import_dialog("backgrounds")
 		6: _open_asset_import_dialog("characters")
 		7: _open_asset_import_dialog("audio")
+		8: _open_asset_import_dialog("shaders")
 
 
 func _build_asset_import_bar(parent: VBoxContainer) -> void:
@@ -1445,6 +1559,16 @@ func _build_asset_import_bar(parent: VBoxContainer) -> void:
 		b.pressed.connect(func(): _open_asset_import_dialog(cat))
 		grid.add_child(b)
 
+	var sh_btn := Button.new()
+	sh_btn.text = "+ Shader (.gdshader)"
+	sh_btn.icon = StudioIcons.get_icon("sparkles", 12, Color("#e879f9"))
+	sh_btn.tooltip_text = "Import custom Godot .gdshader file into assets/shaders/"
+	sh_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sh_btn.add_theme_font_size_override("font_size", 11)
+	sh_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	sh_btn.pressed.connect(func(): _open_asset_import_dialog("shaders"))
+	vb.add_child(sh_btn)
+
 	var util_row := HBoxContainer.new()
 	util_row.add_theme_constant_override("separation", 4)
 	vb.add_child(util_row)
@@ -1477,6 +1601,9 @@ func _open_asset_import_dialog(category: String) -> void:
 		"audio":
 			_asset_import_dialog.title = "Import Audio (BGM / SFX)"
 			_asset_import_dialog.filters = PackedStringArray(["*.wav, *.ogg, *.mp3 ; Audio Files"])
+		"shaders":
+			_asset_import_dialog.title = "Import Custom Shader (.gdshader)"
+			_asset_import_dialog.filters = PackedStringArray(["*.gdshader ; Godot CanvasItem Shaders"])
 		"characters":
 			_asset_import_dialog.title = "Import Character Sprite(s)"
 			_asset_import_dialog.filters = PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; Image Files"])
@@ -1496,12 +1623,15 @@ func _on_asset_files_selected(paths: PackedStringArray) -> void:
 func _on_os_files_dropped(files: PackedStringArray) -> void:
 	var audio_files := PackedStringArray()
 	var img_files := PackedStringArray()
+	var shader_files := PackedStringArray()
 	for p in files:
 		var ext := p.get_extension().to_lower()
 		if ext in ["wav", "ogg", "mp3"]:
 			audio_files.append(p)
 		elif ext in ["png", "jpg", "jpeg", "webp"]:
 			img_files.append(p)
+		elif ext == "gdshader":
+			shader_files.append(p)
 		elif ext == "json":
 			var loaded := TimelineData.load_from_file(p)
 			if not loaded.is_empty():
@@ -1511,6 +1641,8 @@ func _on_os_files_dropped(files: PackedStringArray) -> void:
 				_status_label.text = "Opened %s" % p.get_file()
 	if not audio_files.is_empty():
 		_import_asset_files(audio_files, "audio")
+	if not shader_files.is_empty():
+		_import_asset_files(shader_files, "shaders")
 	if not img_files.is_empty():
 		_pending_dropped_images = img_files
 		_drop_import_dialog.popup_centered(Vector2i(360, 190))
@@ -1524,6 +1656,7 @@ func _import_asset_files(paths: PackedStringArray, category: String) -> int:
 		"characters": target_res_dir = "res://assets/characters"
 		"audio": target_res_dir = "res://assets/audio/music"
 		"images": target_res_dir = "res://assets/images"
+		"shaders": target_res_dir = "res://assets/shaders"
 	var target_abs_dir := ProjectSettings.globalize_path(target_res_dir)
 	DirAccess.make_dir_recursive_absolute(target_abs_dir)
 
@@ -1550,15 +1683,128 @@ func _on_scene_menu_id(id: int) -> void:
 		0: _prompt_rename_sequence()
 		1: _duplicate_current_sequence()
 		2: _prompt_delete_sequence()
+		3: _set_start_sequence(current_seq_name)
+
+
+func _switch_to_scene(scene_name: String) -> void:
+	var seqs: Dictionary = project.get("sequences", {})
+	if scene_name.is_empty() or not seqs.has(scene_name):
+		return
+	if _auto_preview_playing:
+		_toggle_auto_preview(false)
+	current_seq_name = scene_name
+	current_beat = 0
+	selected_clip_id = ""
+	_refresh_sequence_dropdown()
+	_refresh_all()
+
+
+func _set_start_sequence(scene_name: String) -> void:
+	var seqs: Dictionary = project.get("sequences", {})
+	if not seqs.has(scene_name) or String(project.get("start_sequence", "")) == scene_name:
+		return
+	_push_undo_snapshot()
+	project["start_sequence"] = scene_name
+	_mark_dirty("Set '%s' as Start Scene" % scene_name)
+	_refresh_all()
+
+
+func _create_named_sequence(scene_name: String) -> void:
+	var sname := scene_name.strip_edges().replace(" ", "_")
+	if sname.is_empty():
+		return
+	var seqs: Dictionary = project.get("sequences", {})
+	if seqs.has(sname):
+		_switch_to_scene(sname)
+		return
+	_push_undo_snapshot()
+	seqs[sname] = TimelineData.create_empty_sequence()
+	current_seq_name = sname
+	current_beat = 0
+	selected_clip_id = ""
+	_refresh_sequence_dropdown()
+	_mark_dirty("Created missing scene '%s'" % sname)
+	_refresh_all()
+
+
+func _on_scene_flow_connect_scenes(from_scene: String, to_scene: String, mode: String) -> void:
+	var seqs: Dictionary = project.get("sequences", {})
+	if not seqs.has(from_scene) or not seqs.has(to_scene):
+		return
+	_push_undo_snapshot()
+	var seq: Dictionary = seqs[from_scene]
+	var clips: Array = seq.get("clips", [])
+	var created_id := ""
+	var target_beat := 0
+
+	if mode == "choice":
+		# Append option to existing choice clip in from_scene if one exists; otherwise create a new choice clip
+		var existing_choice: Dictionary = {}
+		for i in range(clips.size() - 1, -1, -1):
+			if String(clips[i].get("kind", "")) == "choice":
+				existing_choice = clips[i]
+				break
+		if not existing_choice.is_empty():
+			var opts: Array = existing_choice["params"].get("options", [])
+			opts.append({"label": "Go to " + to_scene, "target": to_scene})
+			existing_choice["params"]["options"] = opts
+			created_id = String(existing_choice["id"])
+			target_beat = int(existing_choice.get("beat", 0))
+		else:
+			target_beat = 0 if clips.is_empty() else (_get_last_populated_beat(seq) + 1)
+			var tid := TimelineData.find_default_track_for_kind(seq, "choice")
+			var clip := TimelineData.make_clip("choice", tid, target_beat, {
+				"options": [{"label": "Go to " + to_scene, "target": to_scene}],
+			})
+			clips.append(clip)
+			created_id = String(clip["id"])
+	else:
+		target_beat = 0 if clips.is_empty() else (_get_last_populated_beat(seq) + 1)
+		var tid := TimelineData.find_default_track_for_kind(seq, "jump")
+		var clip := TimelineData.make_clip("jump", tid, target_beat, {"target": to_scene})
+		clips.append(clip)
+		created_id = String(clip["id"])
+
+	current_seq_name = from_scene
+	current_beat = target_beat
+	selected_clip_id = created_id
+	_refresh_sequence_dropdown()
+	_mark_dirty("Connected '%s' -> '%s' (%s)" % [from_scene, to_scene, mode])
+	_refresh_all()
+
+
+func _on_scene_flow_edge_selected(scene_name: String, clip_id: String, beat: int) -> void:
+	var seqs: Dictionary = project.get("sequences", {})
+	if not seqs.has(scene_name):
+		return
+	if _auto_preview_playing:
+		_toggle_auto_preview(false)
+	current_seq_name = scene_name
+	current_beat = maxi(0, beat)
+	selected_clip_id = clip_id
+	_refresh_sequence_dropdown()
+	_refresh_all()
+	_status_label.text = "Inspecting link clip in '%s' at %ds" % [scene_name, current_beat]
+
+
+func _on_scene_flow_node_moved(scene_name: String, pos: Vector2) -> void:
+	_push_undo_snapshot()
+	if not project.has("graph_layout") or not (project["graph_layout"] is Dictionary):
+		project["graph_layout"] = {}
+	project["graph_layout"][scene_name] = [pos.x, pos.y]
+	_mark_dirty("Moved '%s' on Scene Flow" % scene_name)
+
+
+func _on_scene_flow_auto_layout() -> void:
+	if project.has("graph_layout"):
+		_push_undo_snapshot()
+		project.erase("graph_layout")
+		_mark_dirty("Reset Scene Flow to Auto Layout")
+	_refresh_scene_flow(true)
 
 
 func _on_sequence_selected(idx: int) -> void:
-	if _auto_preview_playing:
-		_toggle_auto_preview(false)
-	current_seq_name = _seq_dropdown.get_item_text(idx)
-	current_beat = 0
-	selected_clip_id = ""
-	_refresh_all()
+	_switch_to_scene(_seq_dropdown.get_item_text(idx))
 
 
 func _prompt_new_sequence() -> void:
@@ -1600,11 +1846,10 @@ func _rename_current_sequence() -> void:
 	var old_name := current_seq_name
 	seqs[new_name] = seqs[old_name]
 	seqs.erase(old_name)
-	if String(project.get("start_sequence", "")) == old_name:
-		project["start_sequence"] = new_name
+	var updated_refs := SceneGraph.rename_scene_references(project, old_name, new_name)
 	current_seq_name = new_name
 	_refresh_sequence_dropdown()
-	_mark_dirty("Renamed scene '%s' -> '%s'" % [old_name, new_name])
+	_mark_dirty("Renamed scene '%s' -> '%s'%s" % [old_name, new_name, " (updated %d link(s))" % updated_refs if updated_refs > 0 else ""])
 	_refresh_all()
 
 
@@ -1643,6 +1888,8 @@ func _delete_current_sequence() -> void:
 	_push_undo_snapshot()
 	var deleted_name := current_seq_name
 	seqs.erase(deleted_name)
+	if project.has("graph_layout") and project["graph_layout"] is Dictionary:
+		(project["graph_layout"] as Dictionary).erase(deleted_name)
 	var next_name := String(seqs.keys()[0])
 	if String(project.get("start_sequence", "")) == deleted_name:
 		project["start_sequence"] = next_name

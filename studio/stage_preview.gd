@@ -29,6 +29,8 @@ var _stage_root: Control
 var _bg_rect: TextureRect
 var _char_layer: Control
 var _dialog_panel: PanelContainer
+var _screen_shader_copy: BackBufferCopy
+var _screen_shader_rect: ColorRect
 var _name_label: Label
 var _dialogue_text: RichTextLabel
 var _continue_hint: Label
@@ -69,6 +71,7 @@ var _preview_exit_timer: float = 0.0
 var _preview_exit_fade_dialog: bool = false
 var _preview_exit_fade_chars: Array[String] = []
 var _preview_exit_fade_bg: bool = false
+var _preview_exit_fade_shaders: Array[Dictionary] = []
 var _preview_tweens: Array[Tween] = []
 var _preview_shake_tween: Tween = null
 
@@ -163,6 +166,12 @@ func _start_preview_exit_phase() -> void:
 			var tw_c := create_tween()
 			tw_c.tween_property(node, "modulate:a", 0.0, _preview_exit_sec)
 			_preview_tweens.append(tw_c)
+	for sh_info in _preview_exit_fade_shaders:
+		var mat := _get_shader_material_for_target(String(sh_info["target"]), String(sh_info["character"]))
+		if mat != null:
+			var tw_sh := create_tween()
+			tw_sh.tween_property(mat, "shader_parameter/intensity", 0.0, _preview_exit_sec)
+			_preview_tweens.append(tw_sh)
 
 
 func _finish_preview_typing() -> void:
@@ -318,6 +327,18 @@ func _build_preview_tree() -> void:
 	_continue_hint.add_theme_color_override("font_color", Color(1.0, 0.82, 0.45, 0.92))
 	_dialog_panel.add_child(_continue_hint)
 
+	# Full-stage screen post-processing shader overlay (captures BG + Characters + Dialogue)
+	_screen_shader_copy = BackBufferCopy.new()
+	_screen_shader_copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	_stage_root.add_child(_screen_shader_copy)
+
+	_screen_shader_rect = ColorRect.new()
+	_screen_shader_rect.color = Color(1.0, 1.0, 1.0, 1.0)
+	_screen_shader_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_screen_shader_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_screen_shader_rect.visible = false
+	_stage_root.add_child(_screen_shader_rect)
+
 	var choice_center := CenterContainer.new()
 	choice_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	choice_center.offset_bottom = -200
@@ -431,7 +452,9 @@ func evaluate_sequence_at_beat(seq: Dictionary, target_beat: int, safe_meta: boo
 		evaluated["dialog_pos"] as Vector2,
 		String(evaluated["speaker"]),
 		String(evaluated["dialogue"]),
-		evaluated["choices"] as Array
+		evaluated["choices"] as Array,
+		false,
+		evaluated.get("shaders", {}) as Dictionary
 	)
 
 
@@ -460,6 +483,7 @@ func play_live_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true, i
 	_preview_exit_fade_dialog = false
 	_preview_exit_fade_chars.clear()
 	_preview_exit_fade_bg = false
+	_preview_exit_fade_shaders.clear()
 	_preview_typing = false
 	_preview_waiting_auto = false
 	_preview_waiting_choice = false
@@ -499,6 +523,12 @@ func play_live_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true, i
 					var cn := String(c.get("params", {}).get("character", "Sakura"))
 					if not _preview_exit_fade_chars.has(cn):
 						_preview_exit_fade_chars.append(cn)
+				elif ck == "set_shader":
+					var sp: Dictionary = c.get("params", {})
+					_preview_exit_fade_shaders.append({
+						"target": String(sp.get("target", "screen")),
+						"character": String(sp.get("character", "")),
+					})
 
 	# If a show_char and move_char both start on this seq, start the tween from show_char's initial x/y!
 	var show_init_pos: Dictionary = {}
@@ -526,8 +556,8 @@ func play_live_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true, i
 	var dialogue := String(evaluated["dialogue"])
 	var choice_options := evaluated["choices"] as Array
 
-	# Render base state first (instantiates any new character TextureRects, background, badges)
-	_render_evaluated_state(bg_name, target_dlg_pos, speaker, dialogue, choice_options, true)
+	# Render base state first (instantiates any new character TextureRects, background, badges, shaders)
+	_render_evaluated_state(bg_name, target_dlg_pos, speaker, dialogue, choice_options, true, evaluated.get("shaders", {}) as Dictionary)
 
 	# Audio playback (BGM + cutaway restore + SFX)
 	var active_bgm := String(evaluated.get("bgm", ""))
@@ -595,6 +625,24 @@ func play_live_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true, i
 						AudioManager.play_sound(sfx)
 			"wait":
 				max_anim_sec = maxf(max_anim_sec, enter_sec + maxf(dur_sec, 0.1))
+			"set_shader":
+				var stgt := String(p.get("target", "screen"))
+				var schar := String(p.get("character", ""))
+				var target_int := clampf(float(p.get("intensity", 0.65)), 0.0, 1.0)
+				var ease_name := String(p.get("easing", "EASE_OUT_CUBIC"))
+				var mat := _get_shader_material_for_target(stgt, schar)
+				if mat != null and (enter_ms > 0 or dur_ms > 0):
+					mat.set_shader_parameter("intensity", 0.0)
+					var tw_sh := create_tween()
+					if enter_sec > 0.0:
+						tw_sh.tween_interval(enter_sec)
+					if dur_sec > 0.0:
+						var prop_sh := tw_sh.tween_property(mat, "shader_parameter/intensity", target_int, dur_sec)
+						EasingHelper.apply_tween_easing(prop_sh, ease_name)
+					else:
+						tw_sh.tween_callback(func(): mat.set_shader_parameter("intensity", target_int))
+					_preview_tweens.append(tw_sh)
+					max_anim_sec = maxf(max_anim_sec, enter_sec + dur_sec)
 			"move_char":
 				var cn := String(p.get("character", "Sakura"))
 				if _char_nodes.has(cn):
@@ -716,6 +764,62 @@ func play_live_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true, i
 	preview_progress_changed.emit(target_beat, 0.0)
 
 
+func _apply_evaluated_shaders(active_shaders: Dictionary) -> void:
+	# 1. Screen Post-FX
+	var scr_sh: Dictionary = active_shaders.get("screen", {})
+	if not scr_sh.is_empty():
+		var smat := ShaderLibrary.create_material(
+			String(scr_sh.get("shader", "")),
+			true,
+			float(scr_sh.get("intensity", 0.65)),
+			scr_sh.get("uniforms", {})
+		)
+		_screen_shader_rect.material = smat
+		_screen_shader_rect.visible = (smat != null)
+	else:
+		_screen_shader_rect.material = null
+		_screen_shader_rect.visible = false
+
+	# 2. Background shader
+	var bg_sh: Dictionary = active_shaders.get("background", {})
+	if not bg_sh.is_empty():
+		_bg_rect.material = ShaderLibrary.create_material(
+			String(bg_sh.get("shader", "")),
+			false,
+			float(bg_sh.get("intensity", 0.65)),
+			bg_sh.get("uniforms", {})
+		)
+	else:
+		_bg_rect.material = null
+
+	# 3. Per-character shaders
+	for cn in _char_nodes.keys():
+		var node: TextureRect = _char_nodes[cn]
+		var cslot := ShaderLibrary.target_slot_key("character", String(cn))
+		var csh: Dictionary = active_shaders.get(cslot, {})
+		if not csh.is_empty():
+			node.material = ShaderLibrary.create_material(
+				String(csh.get("shader", "")),
+				false,
+				float(csh.get("intensity", 0.65)),
+				csh.get("uniforms", {})
+			)
+		else:
+			node.material = null
+
+
+func _get_shader_material_for_target(target: String, char_name: String) -> ShaderMaterial:
+	match target:
+		"background":
+			return _bg_rect.material as ShaderMaterial
+		"character":
+			if _char_nodes.has(char_name):
+				return (_char_nodes[char_name] as TextureRect).material as ShaderMaterial
+			return null
+		_:
+			return _screen_shader_rect.material as ShaderMaterial
+
+
 func _play_stage_shake(intensity: int, duration_ms: int, enter_ms: int = 0) -> void:
 	if _preview_shake_tween != null and _preview_shake_tween.is_valid():
 		_preview_shake_tween.kill()
@@ -732,7 +836,7 @@ func _play_stage_shake(intensity: int, duration_ms: int, enter_ms: int = 0) -> v
 	_preview_shake_tween.tween_callback(func(): _stage_root.position = Vector2.ZERO)
 
 
-func _render_evaluated_state(bg_name: String, dlg_pos: Vector2, speaker: String, dialogue: String, choice_options: Array, live_interactive_choices: bool = false) -> void:
+func _render_evaluated_state(bg_name: String, dlg_pos: Vector2, speaker: String, dialogue: String, choice_options: Array, live_interactive_choices: bool = false, active_shaders: Dictionary = {}) -> void:
 	_bg_rect.texture = AssetLoader.load_background(bg_name) if not bg_name.is_empty() else null
 
 	# Sync characters
@@ -771,6 +875,9 @@ func _render_evaluated_state(bg_name: String, dlg_pos: Vector2, speaker: String,
 
 	# Empty stage guidance
 	_empty_hint.visible = (_bg_rect.texture == null and _char_state.is_empty() and not _dialog_panel.visible and choice_options.is_empty())
+
+	# Sync screen, background, and per-character shaders
+	_apply_evaluated_shaders(active_shaders)
 
 	# Sync choices
 	for ch in _choice_box.get_children():
