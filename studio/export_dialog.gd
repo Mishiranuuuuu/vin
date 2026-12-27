@@ -13,6 +13,7 @@ var _runtime_status_lbl: Label
 var _rebuild_btn: Button
 var _title_edit: LineEdit
 var _subtitle_edit: LineEdit
+var _report_url_edit: LineEdit
 var _exe_edit: LineEdit
 var _dir_edit: LineEdit
 var _inc_assets_cb: CheckBox
@@ -100,6 +101,7 @@ func _build_ui() -> void:
 
 	_title_edit = _add_form_line(form, "Game Title", "Title shown on the Title Screen and window bar")
 	_subtitle_edit = _add_form_line(form, "Subtitle (Optional)", "Optional subtitle on the Title Screen")
+	_report_url_edit = _add_form_line(form, "Error Report URL (Opt.)", "GitHub issues/new URL, mailto:, or HTTP webhook")
 	_exe_edit = _add_form_line(form, "Executable Name", "Filename without .exe (e.g. MyVisualNovel)")
 
 	var dir_lbl := Label.new()
@@ -134,7 +136,7 @@ func _build_ui() -> void:
 	opt_card.add_child(opt_vb)
 
 	_inc_assets_cb = CheckBox.new()
-	_inc_assets_cb.text = "Pack project assets into game.pck (backgrounds, characters, audio, images)"
+	_inc_assets_cb.text = "Pack project assets into game.pck (backgrounds, characters, audio, images, videos, shaders)"
 	_inc_assets_cb.button_pressed = true
 	opt_vb.add_child(_inc_assets_cb)
 
@@ -239,6 +241,7 @@ func _on_export_pressed() -> void:
 	var res := GameExporter.export_game(_project_ref, {
 		"title": _title_edit.text,
 		"subtitle": _subtitle_edit.text,
+		"report_url": _report_url_edit.text,
 		"exe_name": _exe_edit.text,
 		"output_dir": _dir_edit.text,
 		"include_assets": _inc_assets_cb.button_pressed,

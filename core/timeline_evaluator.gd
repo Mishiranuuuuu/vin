@@ -13,6 +13,9 @@ const KIND_PRIORITY := {
 	"hide_char": 25,
 	"move_char": 30,
 	"scale_char": 32,
+	"hide_image": 33,
+	"show_image": 33,
+	"stop_video": 33,
 	"clear_shader": 34,
 	"set_shader": 36,
 	"stop_music": 40,
@@ -36,13 +39,15 @@ const KIND_PRIORITY := {
 	"force_close_window": 90,
 	"call_script": 95,
 	"wait": 100,
+	"play_video": 102,
+	"popup": 105,
 	"say": 110,
 	"narrator": 112,
 	"choice": 120,
 	"jump": 130,
 }
 
-const BLOCKING_KINDS := ["say", "narrator", "choice", "jump", "wait"]
+const BLOCKING_KINDS := ["say", "narrator", "choice", "jump", "wait", "popup", "play_video"]
 
 
 static func get_priority(kind: String) -> int:
@@ -117,15 +122,15 @@ static func get_max_executable_seq(clips: Array) -> int:
 		if start > max_seq:
 			max_seq = start
 		if kind in [
-			"say", "narrator", "choice", "window_shake",
+			"say", "narrator", "choice", "popup", "window_shake",
 			"move_char", "scale_char", "dialog_slide",
 			"window_slide", "resize_window", "hide_char",
 		]:
 			var end_inclusive := start + span - 1
 			if end_inclusive > max_seq:
 				max_seq = end_inclusive
-		# Stretched stateful OS/window/shader clips perform auto-cleanup at `start + span`
-		if span > 1 and kind in ["create_sub_window", "change_wallpaper", "set_shader"]:
+		# Stretched stateful OS/window/shader/media clips perform auto-cleanup at `start + span`
+		if span > 1 and kind in ["create_sub_window", "change_wallpaper", "set_shader", "show_image", "play_video"]:
 			if start + span > max_seq:
 				max_seq = start + span
 		elif span > 1 and kind == "window_fullscreen" and bool(c.get("params", {}).get("enabled", false)):
@@ -134,24 +139,140 @@ static func get_max_executable_seq(clips: Array) -> int:
 	return max_seq
 
 
+## Computes the persistent state (background, characters, BGM, dialog pos, shaders, images, video,
+## window title, vars) carried into `target_scene` by walking the shortest reachable path from
+## `project["start_sequence"]` to `target_scene`. Matches live runtime scene-to-scene carryover!
+static func compute_scene_entry_state(project: Dictionary, target_scene: String, default_dialog_pos: Vector2, safe_meta: bool = true) -> Dictionary:
+	var seqs: Dictionary = project.get("sequences", {})
+	if seqs.is_empty() or target_scene.is_empty() or not seqs.has(target_scene):
+		return {}
+
+	var start_seq := String(project.get("start_sequence", ""))
+	if start_seq.is_empty() or not seqs.has(start_seq):
+		start_seq = String(seqs.keys()[0])
+	if start_seq == target_scene:
+		return {}
+
+	# BFS across jump/choice transitions (in beat order) to find shortest path start_seq -> target_scene
+	var visited: Dictionary = {start_seq: true}
+	var parent_edge: Dictionary = {} # scene_name -> { "from": String, "beat": int }
+	var queue: Array[String] = [start_seq]
+	var head := 0
+	var found := false
+
+	while head < queue.size() and not found:
+		var cur := queue[head]
+		head += 1
+		var cur_seq: Dictionary = seqs.get(cur, {})
+		var clips: Array = cur_seq.get("clips", []).duplicate()
+		clips.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return int(a.get("beat", 0)) < int(b.get("beat", 0))
+		)
+		for c in clips:
+			var kind := String(c.get("kind", ""))
+			var beat := int(c.get("beat", 0))
+			var p: Dictionary = c.get("params", {})
+			var targets: Array[String] = []
+			if kind == "jump":
+				var t := String(p.get("target", "")).strip_edges()
+				if not t.is_empty():
+					targets.append(t)
+			elif kind == "choice":
+				for opt in p.get("options", []):
+					if opt is Dictionary:
+						var t := String(opt.get("target", "")).strip_edges()
+						if not t.is_empty():
+							targets.append(t)
+			for nxt in targets:
+				if seqs.has(nxt) and not visited.has(nxt):
+					visited[nxt] = true
+					parent_edge[nxt] = {"from": cur, "beat": beat}
+					if nxt == target_scene:
+						found = true
+						break
+					queue.append(nxt)
+			if found:
+				break
+
+	if not found:
+		return {}
+
+	# Reconstruct hops: [{ "scene": from_scene, "exit_beat": beat }, ...]
+	var hops: Array[Dictionary] = []
+	var cursor := target_scene
+	while cursor != start_seq and parent_edge.has(cursor):
+		var edge_info: Dictionary = parent_edge[cursor]
+		hops.push_front({"scene": String(edge_info["from"]), "exit_beat": int(edge_info["beat"])})
+		cursor = String(edge_info["from"])
+
+	var carried: Dictionary = {}
+	for hop in hops:
+		var sname := String(hop["scene"])
+		var exit_b := int(hop["exit_beat"])
+		var evaluated := evaluate_state_at(seqs[sname], exit_b, default_dialog_pos, safe_meta, carried)
+		carried = extract_carryover_state(evaluated)
+	return carried
+
+
+## Extracts only persistent cross-scene state (drops per-beat dialogue/choices/popup/events).
+static func extract_carryover_state(evaluated: Dictionary) -> Dictionary:
+	if evaluated.is_empty():
+		return {}
+	var chars_copy: Dictionary = {}
+	var raw_chars: Dictionary = evaluated.get("characters", {})
+	for k in raw_chars.keys():
+		var cd: Dictionary = raw_chars[k]
+		chars_copy[k] = {
+			"image": String(cd.get("image", "")),
+			"pos": cd.get("pos", Vector2(440, 50)),
+			"scale": float(cd.get("scale", 1.0)),
+		}
+	return {
+		"background": String(evaluated.get("background", "")),
+		"characters": chars_copy,
+		"dialog_pos": evaluated.get("dialog_pos", null),
+		"bgm": String(evaluated.get("bgm", "")),
+		"window_title": String(evaluated.get("window_title", "")),
+		"fullscreen": bool(evaluated.get("fullscreen", false)),
+		"wallpaper": String(evaluated.get("wallpaper", "")),
+		"sub_windows": (evaluated.get("sub_windows", {}) as Dictionary).duplicate(true),
+		"shaders": (evaluated.get("shaders", {}) as Dictionary).duplicate(true),
+		"images": (evaluated.get("images", {}) as Dictionary).duplicate(true),
+		"video": (evaluated.get("video", {}) as Dictionary).duplicate(true),
+		"vars": (evaluated.get("vars", {}) as Dictionary).duplicate(true),
+	}
+
+
 ## Resolves the exact state of ALL tracks at `target_seq` by stepping deterministically from 0..target_seq.
+## Optional `initial_state` carries persistent state from predecessor scenes (background, characters, BGM, etc.).
 ## Used directly by StagePreview and as the reference rule set for TimelineRunner.
-static func evaluate_state_at(seq: Dictionary, target_seq: int, default_dialog_pos: Vector2, safe_meta: bool = true) -> Dictionary:
+static func evaluate_state_at(seq: Dictionary, target_seq: int, default_dialog_pos: Vector2, safe_meta: bool = true, initial_state: Dictionary = {}) -> Dictionary:
 	var clips: Array = seq.get("clips", [])
 
-	var bg_name := ""
+	var bg_name := String(initial_state.get("background", ""))
 	var char_state: Dictionary = {} # char_name -> { image, pos, scale }
-	var dlg_pos := default_dialog_pos
+	if initial_state.has("characters") and initial_state["characters"] is Dictionary:
+		for k in (initial_state["characters"] as Dictionary).keys():
+			var cd: Dictionary = initial_state["characters"][k]
+			char_state[k] = {
+				"image": String(cd.get("image", "")),
+				"pos": cd.get("pos", Vector2(440, 50)),
+				"scale": float(cd.get("scale", 1.0)),
+			}
+	var dlg_pos: Vector2 = initial_state["dialog_pos"] if (initial_state.get("dialog_pos", null) is Vector2) else default_dialog_pos
 	var speaker := ""
 	var dialogue := ""
 	var choice_options: Array = []
-	var active_bgm := ""
-	var active_title := ""
-	var active_fullscreen := false
-	var active_wallpaper := ""
-	var active_sub_windows: Dictionary = {} # id -> title
-	var active_shaders: Dictionary = {} # slot_key -> { shader, target, character, intensity, uniforms }
-	var vars: Dictionary = {}
+	var active_popup: Dictionary = {}
+	var active_bgm := String(initial_state.get("bgm", ""))
+	var active_title := String(initial_state.get("window_title", ""))
+	var active_fullscreen := bool(initial_state.get("fullscreen", false))
+	var active_wallpaper := String(initial_state.get("wallpaper", ""))
+	var active_sub_windows: Dictionary = (initial_state.get("sub_windows", {}) as Dictionary).duplicate(true)
+	var active_shaders: Dictionary = (initial_state.get("shaders", {}) as Dictionary).duplicate(true)
+	var active_images: Dictionary = (initial_state.get("images", {}) as Dictionary).duplicate(true)
+	var active_video: Dictionary = (initial_state.get("video", {}) as Dictionary).duplicate(true)
+	var vars: Dictionary = (initial_state.get("vars", {}) as Dictionary).duplicate(true)
 	var events: Array[String] = []
 
 	# Bucket starting clips by sequence index
@@ -167,6 +288,7 @@ static func evaluate_state_at(seq: Dictionary, target_seq: int, default_dialog_p
 		var is_current := (b == target_seq)
 		if is_current:
 			choice_options.clear()
+			active_popup = {}
 			speaker = ""
 			dialogue = ""
 			events.clear()
@@ -206,6 +328,17 @@ static func evaluate_state_at(seq: Dictionary, target_seq: int, default_dialog_p
 						active_shaders.erase(slot)
 						if is_current:
 							events.append("[FX] Auto-Clear Shader (%s)" % (schar if stgt == "character" else stgt.capitalize()))
+				"show_image":
+					var img_id := String(p.get("id", "cg_1"))
+					if active_images.has(img_id) and not _has_later_clip(clips, "show_image", img_id, b):
+						active_images.erase(img_id)
+						if is_current:
+							events.append("[IMG] Auto-Hide Image: %s" % img_id)
+				"play_video":
+					if not active_video.is_empty() and not _has_later_kind(clips, "play_video", b):
+						active_video = {}
+						if is_current:
+							events.append("[VIDEO] Auto-Stop Video")
 
 		# 2. Execute all clips STARTING at `b` in deterministic priority order
 		var starting_here: Array = sort_clips_by_priority(starts_at.get(b, []))
@@ -251,6 +384,51 @@ static func evaluate_state_at(seq: Dictionary, target_seq: int, default_dialog_p
 					var cn := String(p.get("character", "Sakura"))
 					if char_state.has(cn):
 						char_state[cn]["scale"] = float(p.get("scale", 1.0))
+				"show_image":
+					var img_id := String(p.get("id", "cg_1"))
+					active_images[img_id] = {
+						"id": img_id,
+						"image": String(p.get("image", "")),
+						"fit": String(p.get("fit", "center")),
+						"x": float(p.get("x", 640.0)),
+						"y": float(p.get("y", 320.0)),
+						"scale": float(p.get("scale", 0.75)),
+						"layer": String(p.get("layer", "below_dialogue")),
+					}
+					if is_current:
+						events.append("[IMG] " + TimelineData.get_clip_summary(clip))
+				"hide_image":
+					var img_id := String(p.get("id", "cg_1"))
+					if img_id == "all" or img_id.is_empty():
+						active_images.clear()
+					else:
+						active_images.erase(img_id)
+					if is_current:
+						events.append("[IMG] " + TimelineData.get_clip_summary(clip))
+				"play_video":
+					var vname := String(p.get("video", ""))
+					var vloop := bool(p.get("loop", false))
+					var vwait := bool(p.get("wait_until_finished", true))
+					var vdata := {
+						"video": vname,
+						"loop": vloop,
+						"wait_until_finished": vwait,
+						"allow_skip": bool(p.get("allow_skip", true)),
+						"layer": String(p.get("layer", "above_dialogue")),
+						"volume": clampf(float(p.get("volume", 1.0)), 0.0, 1.0),
+						"fit": String(p.get("fit", "contain")),
+					}
+					# Non-looping blocking cutscenes finish on the beat they run; looping/background videos persist
+					if is_current or vloop or not vwait:
+						active_video = vdata
+					else:
+						active_video = {}
+					if is_current:
+						events.append("[VIDEO] " + TimelineData.get_clip_summary(clip))
+				"stop_video":
+					active_video = {}
+					if is_current:
+						events.append("[VIDEO] Stop Video")
 				"set_shader":
 					var stgt := String(p.get("target", "screen"))
 					var schar := String(p.get("character", ""))
@@ -321,6 +499,18 @@ static func evaluate_state_at(seq: Dictionary, target_seq: int, default_dialog_p
 				"choice":
 					if is_current:
 						choice_options = p.get("options", [])
+				"popup":
+					if is_current:
+						active_popup = {
+							"title": String(p.get("title", "Notice")),
+							"message": String(p.get("message", "")),
+							"button_text": String(p.get("button_text", "OK")),
+							"style": String(p.get("style", "info")),
+							"image": String(p.get("image", "")),
+							"blocking": bool(p.get("blocking", true)),
+							"duration_ms": TimelineData.get_duration_ms(clip),
+						}
+						events.append("[POPUP] " + String(active_popup["title"]))
 				"jump":
 					if is_current:
 						events.append("Jump -> Scene '%s'" % String(p.get("target", "")))
@@ -377,7 +567,7 @@ static func evaluate_state_at(seq: Dictionary, target_seq: int, default_dialog_p
 					if char_state.has(cn) and not _has_clip_for_char_at(starting_here, "scale_char", cn):
 						char_state[cn]["scale"] = float(p.get("scale", 1.0))
 
-		# 3c-2. Spanning Shaders (restores underlying spanning shader after a shorter cutaway ends!)
+		# 3c-2. Spanning Shaders & Media (restores underlying spanning shader/image/video after a shorter cutaway ends!)
 		for c in continuing:
 			var ck := String(c.get("kind", ""))
 			if ck == "set_shader":
@@ -392,6 +582,31 @@ static func evaluate_state_at(seq: Dictionary, target_seq: int, default_dialog_p
 						"character": schar,
 						"intensity": clampf(float(sp.get("intensity", 0.65)), 0.0, 1.0),
 						"uniforms": (sp.get("uniforms", {}) as Dictionary).duplicate(true),
+					}
+			elif ck == "show_image":
+				var ip: Dictionary = c.get("params", {})
+				var iid := String(ip.get("id", "cg_1"))
+				if not _has_image_clip_for_id_at(starting_here, iid):
+					active_images[iid] = {
+						"id": iid,
+						"image": String(ip.get("image", "")),
+						"fit": String(ip.get("fit", "center")),
+						"x": float(ip.get("x", 640.0)),
+						"y": float(ip.get("y", 320.0)),
+						"scale": float(ip.get("scale", 0.75)),
+						"layer": String(ip.get("layer", "below_dialogue")),
+					}
+			elif ck == "play_video":
+				if not starting_kinds.has("play_video") and not starting_kinds.has("stop_video"):
+					var vp: Dictionary = c.get("params", {})
+					active_video = {
+						"video": String(vp.get("video", "")),
+						"loop": bool(vp.get("loop", false)),
+						"wait_until_finished": bool(vp.get("wait_until_finished", true)),
+						"allow_skip": bool(vp.get("allow_skip", true)),
+						"layer": String(vp.get("layer", "above_dialogue")),
+						"volume": clampf(float(vp.get("volume", 1.0)), 0.0, 1.0),
+						"fit": String(vp.get("fit", "contain")),
 					}
 
 		# 3d. Spanning Audio (restores underlying BGM after a shorter cutaway BGM ends)
@@ -434,6 +649,20 @@ static func evaluate_state_at(seq: Dictionary, target_seq: int, default_dialog_p
 				if not top_choice.is_empty():
 					choice_options = top_choice.get("params", {}).get("options", [])
 
+			if not starting_kinds.has("popup"):
+				var top_pop := _latest_of_kind(continuing, "popup")
+				if not top_pop.is_empty():
+					var pp: Dictionary = top_pop.get("params", {})
+					active_popup = {
+						"title": String(pp.get("title", "Notice")),
+						"message": String(pp.get("message", "")),
+						"button_text": String(pp.get("button_text", "OK")),
+						"style": String(pp.get("style", "info")),
+						"image": String(pp.get("image", "")),
+						"blocking": bool(pp.get("blocking", true)),
+						"duration_ms": TimelineData.get_duration_ms(top_pop),
+					}
+
 			# 3h. Continuing preview badges for active Audio / Window / SubWin / Meta / Script spans
 			if not active_bgm.is_empty() and not starting_kinds.has("play_music"):
 				events.append("[AUDIO] ♪ %s" % active_bgm)
@@ -453,12 +682,15 @@ static func evaluate_state_at(seq: Dictionary, target_seq: int, default_dialog_p
 		"speaker": speaker,
 		"dialogue": dialogue,
 		"choices": choice_options,
+		"popup": active_popup,
 		"bgm": active_bgm,
 		"window_title": active_title,
 		"fullscreen": active_fullscreen,
 		"wallpaper": active_wallpaper,
 		"sub_windows": active_sub_windows,
 		"shaders": active_shaders,
+		"images": active_images,
+		"video": active_video,
 		"vars": vars,
 		"events": events,
 	}
@@ -533,4 +765,25 @@ static func _has_later_shader_clip(all_clips: Array, slot: String, at_seq: int) 
 				var sb := int(c.get("beat", 0))
 				if sb <= at_seq and at_seq < sb + get_clip_span(c):
 					return true
+	return false
+
+
+static func _has_image_clip_for_id_at(clips_here: Array, img_id: String) -> bool:
+	for c in clips_here:
+		var k := String(c.get("kind", ""))
+		if k == "show_image" and String(c.get("params", {}).get("id", "cg_1")) == img_id:
+			return true
+		elif k == "hide_image":
+			var hid := String(c.get("params", {}).get("id", "cg_1"))
+			if hid == "all" or hid.is_empty() or hid == img_id:
+				return true
+	return false
+
+
+static func _has_later_kind(all_clips: Array, kind: String, at_seq: int) -> bool:
+	for c in all_clips:
+		if String(c.get("kind", "")) == kind:
+			var sb := int(c.get("beat", 0))
+			if sb <= at_seq and at_seq < sb + get_clip_span(c):
+				return true
 	return false

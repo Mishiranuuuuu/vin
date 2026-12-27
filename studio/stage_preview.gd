@@ -19,6 +19,7 @@ signal preview_progress_changed(seq_index: int, progress: float)
 const BASE_W := 1280.0
 const BASE_H := 720.0
 const BASE_CHAR_HEIGHT := 500.0
+const BASE_IMAGE_HEIGHT := 540.0
 const DEFAULT_DIALOG_POS := Vector2(30.0, 515.0)
 const DEFAULT_DIALOG_SIZE := Vector2(1220.0, 185.0)
 const THEME_RES := preload("res://assets/themes/visualbean_theme.tres")
@@ -28,6 +29,18 @@ var _frame: Control
 var _stage_root: Control
 var _bg_rect: TextureRect
 var _char_layer: Control
+var _image_layer_below: Control
+var _image_layer_above: Control
+var _video_layer: Control
+var _video_bg: ColorRect
+var _video_aspect: AspectRatioContainer
+var _video_player: VideoStreamPlayer
+var _video_badge_panel: PanelContainer
+var _video_badge_label: Label
+var _popup_layer: Control
+var _popup_dimmer: ColorRect
+var _popup_center: CenterContainer
+var _popup_toast_anchor: MarginContainer
 var _dialog_panel: PanelContainer
 var _screen_shader_copy: BackBufferCopy
 var _screen_shader_rect: ColorRect
@@ -45,6 +58,7 @@ var _preview_btn: Button
 
 var _char_nodes: Dictionary = {} # char_name -> TextureRect
 var _char_state: Dictionary = {} # char_name -> {image, pos, scale}
+var _image_nodes: Dictionary = {} # id -> TextureRect
 var _hover_char: String = ""
 var _hover_dialog: bool = false
 var _dragging_char: String = ""
@@ -72,6 +86,7 @@ var _preview_exit_fade_dialog: bool = false
 var _preview_exit_fade_chars: Array[String] = []
 var _preview_exit_fade_bg: bool = false
 var _preview_exit_fade_shaders: Array[Dictionary] = []
+var _preview_exit_fade_images: Array[String] = []
 var _preview_tweens: Array[Tween] = []
 var _preview_shake_tween: Tween = null
 
@@ -90,6 +105,13 @@ func _process(delta: float) -> void:
 	if not _preview_waiting_choice and _preview_total_est_sec > 0.001:
 		var prog := clampf(_preview_elapsed_sec / _preview_total_est_sec, 0.0, 0.995)
 		preview_progress_changed.emit(_preview_active_seq_idx, prog)
+
+	if is_instance_valid(_video_player) and _video_player.is_playing() and is_instance_valid(_video_aspect):
+		var vtex := _video_player.get_video_texture()
+		if vtex != null:
+			var vsz := vtex.get_size()
+			if vsz.x > 0.0 and vsz.y > 0.0:
+				_video_aspect.ratio = vsz.x / vsz.y
 
 	# 1. Dialogue Enter delay phase
 	if _preview_dlg_pending_start:
@@ -172,6 +194,12 @@ func _start_preview_exit_phase() -> void:
 			var tw_sh := create_tween()
 			tw_sh.tween_property(mat, "shader_parameter/intensity", 0.0, _preview_exit_sec)
 			_preview_tweens.append(tw_sh)
+	for img_id in _preview_exit_fade_images:
+		if _image_nodes.has(img_id):
+			var inode: TextureRect = _image_nodes[img_id]
+			var tw_im := create_tween()
+			tw_im.tween_property(inode, "modulate:a", 0.0, _preview_exit_sec)
+			_preview_tweens.append(tw_im)
 
 
 func _finish_preview_typing() -> void:
@@ -201,6 +229,13 @@ func stop_live_preview() -> void:
 		var n: TextureRect = _char_nodes[cn]
 		if is_instance_valid(n):
 			n.modulate.a = 1.0
+	for iid in _image_nodes.keys():
+		var im_n: TextureRect = _image_nodes[iid]
+		if is_instance_valid(im_n):
+			im_n.modulate.a = 1.0
+	if is_instance_valid(_video_player):
+		_video_player.stop()
+		_video_player.stream = null
 	if is_instance_valid(_dialogue_text):
 		_dialogue_text.visible_characters = -1
 	if is_instance_valid(_continue_hint):
@@ -293,6 +328,11 @@ func _build_preview_tree() -> void:
 	_char_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stage_root.add_child(_char_layer)
 
+	_image_layer_below = Control.new()
+	_image_layer_below.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_image_layer_below.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stage_root.add_child(_image_layer_below)
+
 	_dialog_panel = PanelContainer.new()
 	_dialog_panel.theme_type_variation = &"DialogPanel"
 	_dialog_panel.position = DEFAULT_DIALOG_POS
@@ -339,6 +379,64 @@ func _build_preview_tree() -> void:
 	_screen_shader_rect.visible = false
 	_stage_root.add_child(_screen_shader_rect)
 
+	_image_layer_above = Control.new()
+	_image_layer_above.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_image_layer_above.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stage_root.add_child(_image_layer_above)
+
+	_video_layer = Control.new()
+	_video_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_video_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_video_layer.visible = false
+	_stage_root.add_child(_video_layer)
+
+	_video_bg = ColorRect.new()
+	_video_bg.color = Color(0.03, 0.04, 0.07, 0.92)
+	_video_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_video_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_video_layer.add_child(_video_bg)
+
+	_video_aspect = AspectRatioContainer.new()
+	_video_aspect.ratio = 16.0 / 9.0
+	_video_aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	_video_aspect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_video_aspect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_video_layer.add_child(_video_aspect)
+
+	_video_player = VideoStreamPlayer.new()
+	_video_player.expand = true
+	_video_player.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_video_player.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_video_aspect.add_child(_video_player)
+
+	var v_center := CenterContainer.new()
+	v_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	v_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_video_layer.add_child(v_center)
+
+	_video_badge_panel = PanelContainer.new()
+	_video_badge_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var vbsb := StyleBoxFlat.new()
+	vbsb.bg_color = Color(0.07, 0.09, 0.14, 0.88)
+	vbsb.border_width_left = 2
+	vbsb.border_width_top = 2
+	vbsb.border_width_right = 2
+	vbsb.border_width_bottom = 2
+	vbsb.border_color = Color(0.32, 0.82, 0.68, 0.9)
+	vbsb.set_corner_radius_all(10)
+	vbsb.content_margin_left = 24
+	vbsb.content_margin_right = 24
+	vbsb.content_margin_top = 16
+	vbsb.content_margin_bottom = 16
+	_video_badge_panel.add_theme_stylebox_override("panel", vbsb)
+	v_center.add_child(_video_badge_panel)
+
+	_video_badge_label = Label.new()
+	_video_badge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_video_badge_label.add_theme_font_size_override("font_size", 22)
+	_video_badge_label.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0, 1.0))
+	_video_badge_panel.add_child(_video_badge_label)
+
 	var choice_center := CenterContainer.new()
 	choice_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	choice_center.offset_bottom = -200
@@ -349,6 +447,31 @@ func _build_preview_tree() -> void:
 	_choice_box.add_theme_constant_override("separation", 10)
 	_choice_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	choice_center.add_child(_choice_box)
+
+	_popup_layer = Control.new()
+	_popup_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_popup_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_popup_layer.visible = false
+	_stage_root.add_child(_popup_layer)
+
+	_popup_dimmer = ColorRect.new()
+	_popup_dimmer.color = Color(0.02, 0.03, 0.06, 0.58)
+	_popup_dimmer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_popup_dimmer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_popup_layer.add_child(_popup_dimmer)
+
+	_popup_center = CenterContainer.new()
+	_popup_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_popup_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_popup_layer.add_child(_popup_center)
+
+	_popup_toast_anchor = MarginContainer.new()
+	_popup_toast_anchor.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_popup_toast_anchor.add_theme_constant_override("margin_top", 44)
+	_popup_toast_anchor.add_theme_constant_override("margin_left", 260)
+	_popup_toast_anchor.add_theme_constant_override("margin_right", 260)
+	_popup_toast_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_popup_layer.add_child(_popup_toast_anchor)
 
 	_meta_badge_box = VBoxContainer.new()
 	_meta_badge_box.position = Vector2(18, 18)
@@ -442,9 +565,9 @@ func _make_transport_btn(icon_name: String, tip: String, cb: Callable) -> Button
 	return b
 
 
-func evaluate_sequence_at_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true) -> void:
+func evaluate_sequence_at_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true, initial_state: Dictionary = {}) -> void:
 	stop_live_preview()
-	var evaluated := TimelineEvaluator.evaluate_state_at(seq, target_beat, DEFAULT_DIALOG_POS, safe_meta)
+	var evaluated := TimelineEvaluator.evaluate_state_at(seq, target_beat, DEFAULT_DIALOG_POS, safe_meta, initial_state)
 	_char_state = evaluated["characters"]
 	_active_beat_events = evaluated["events"]
 	_render_evaluated_state(
@@ -454,14 +577,17 @@ func evaluate_sequence_at_beat(seq: Dictionary, target_beat: int, safe_meta: boo
 		String(evaluated["dialogue"]),
 		evaluated["choices"] as Array,
 		false,
-		evaluated.get("shaders", {}) as Dictionary
+		evaluated.get("shaders", {}) as Dictionary,
+		evaluated.get("images", {}) as Dictionary,
+		evaluated.get("video", {}) as Dictionary,
+		evaluated.get("popup", {}) as Dictionary
 	)
 
 
 ## Plays a single sequence index inside the StagePreview just like real-game Auto-Read mode:
 ## smooth character/dialog tweens with easing, in-stage shake, live audio, typewriter text,
 ## wait delays, clickable choices, and auto-advance timing via `SettingsManager`.
-func play_live_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true, is_first_step: bool = false) -> void:
+func play_live_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true, is_first_step: bool = false, initial_state: Dictionary = {}) -> void:
 	_kill_preview_tweens()
 	_stage_root.position = Vector2.ZERO
 	_bg_rect.modulate.a = 1.0
@@ -484,6 +610,7 @@ func play_live_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true, i
 	_preview_exit_fade_chars.clear()
 	_preview_exit_fade_bg = false
 	_preview_exit_fade_shaders.clear()
+	_preview_exit_fade_images.clear()
 	_preview_typing = false
 	_preview_waiting_auto = false
 	_preview_waiting_choice = false
@@ -529,6 +656,10 @@ func play_live_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true, i
 						"target": String(sp.get("target", "screen")),
 						"character": String(sp.get("character", "")),
 					})
+				elif ck == "show_image":
+					var img_id := String(c.get("params", {}).get("id", "cg_1"))
+					if not _preview_exit_fade_images.has(img_id):
+						_preview_exit_fade_images.append(img_id)
 
 	# If a show_char and move_char both start on this seq, start the tween from show_char's initial x/y!
 	var show_init_pos: Dictionary = {}
@@ -545,8 +676,8 @@ func play_live_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true, i
 			if sc > 0.0:
 				show_init_scale[cn] = sc
 
-	# Evaluate canonical state at target_beat
-	var evaluated := TimelineEvaluator.evaluate_state_at(seq, target_beat, DEFAULT_DIALOG_POS, safe_meta)
+	# Evaluate canonical state at target_beat (including cross-scene carryover!)
+	var evaluated := TimelineEvaluator.evaluate_state_at(seq, target_beat, DEFAULT_DIALOG_POS, safe_meta, initial_state)
 	_char_state = evaluated["characters"]
 	_active_beat_events = evaluated["events"]
 
@@ -556,8 +687,19 @@ func play_live_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true, i
 	var dialogue := String(evaluated["dialogue"])
 	var choice_options := evaluated["choices"] as Array
 
-	# Render base state first (instantiates any new character TextureRects, background, badges, shaders)
-	_render_evaluated_state(bg_name, target_dlg_pos, speaker, dialogue, choice_options, true, evaluated.get("shaders", {}) as Dictionary)
+	# Render base state first (instantiates any new character TextureRects, background, badges, shaders, images, video, popup)
+	_render_evaluated_state(
+		bg_name,
+		target_dlg_pos,
+		speaker,
+		dialogue,
+		choice_options,
+		true,
+		evaluated.get("shaders", {}) as Dictionary,
+		evaluated.get("images", {}) as Dictionary,
+		evaluated.get("video", {}) as Dictionary,
+		evaluated.get("popup", {}) as Dictionary
+	)
 
 	# Audio playback (BGM + cutaway restore + SFX)
 	var active_bgm := String(evaluated.get("bgm", ""))
@@ -625,6 +767,23 @@ func play_live_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true, i
 						AudioManager.play_sound(sfx)
 			"wait":
 				max_anim_sec = maxf(max_anim_sec, enter_sec + maxf(dur_sec, 0.1))
+			"show_image":
+				var img_id := String(p.get("id", "cg_1"))
+				if _image_nodes.has(img_id) and (enter_ms > 0 or dur_ms > 0):
+					var inode: TextureRect = _image_nodes[img_id]
+					inode.modulate.a = 0.0
+					var tw_im := create_tween()
+					if enter_sec > 0.0:
+						tw_im.tween_interval(enter_sec)
+					if dur_sec > 0.0:
+						tw_im.tween_property(inode, "modulate:a", 1.0, dur_sec)
+					else:
+						tw_im.tween_callback(func(): inode.modulate.a = 1.0)
+					_preview_tweens.append(tw_im)
+					max_anim_sec = maxf(max_anim_sec, enter_sec + dur_sec)
+			"popup":
+				var pop_hold := maxf(SettingsManager.auto_delay, dur_sec if dur_sec > 0.0 else 1.5)
+				max_anim_sec = maxf(max_anim_sec, enter_sec + pop_hold)
 			"set_shader":
 				var stgt := String(p.get("target", "screen"))
 				var schar := String(p.get("character", ""))
@@ -836,7 +995,7 @@ func _play_stage_shake(intensity: int, duration_ms: int, enter_ms: int = 0) -> v
 	_preview_shake_tween.tween_callback(func(): _stage_root.position = Vector2.ZERO)
 
 
-func _render_evaluated_state(bg_name: String, dlg_pos: Vector2, speaker: String, dialogue: String, choice_options: Array, live_interactive_choices: bool = false, active_shaders: Dictionary = {}) -> void:
+func _render_evaluated_state(bg_name: String, dlg_pos: Vector2, speaker: String, dialogue: String, choice_options: Array, live_interactive_choices: bool = false, active_shaders: Dictionary = {}, active_images: Dictionary = {}, active_video: Dictionary = {}, active_popup: Dictionary = {}) -> void:
 	_bg_rect.texture = AssetLoader.load_background(bg_name) if not bg_name.is_empty() else null
 
 	# Sync characters
@@ -873,8 +1032,17 @@ func _render_evaluated_state(bg_name: String, dlg_pos: Vector2, speaker: String,
 	_name_label.visible = not speaker.is_empty()
 	_dialogue_text.text = dialogue
 
+	# Sync overlay images
+	_sync_preview_images(active_images)
+
+	# Sync video preview
+	_sync_preview_video(active_video, live_interactive_choices)
+
+	# Sync in-game popup preview
+	_sync_preview_popup(active_popup, live_interactive_choices)
+
 	# Empty stage guidance
-	_empty_hint.visible = (_bg_rect.texture == null and _char_state.is_empty() and not _dialog_panel.visible and choice_options.is_empty())
+	_empty_hint.visible = (_bg_rect.texture == null and _char_state.is_empty() and active_images.is_empty() and active_video.is_empty() and active_popup.is_empty() and not _dialog_panel.visible and choice_options.is_empty())
 
 	# Sync screen, background, and per-character shaders
 	_apply_evaluated_shaders(active_shaders)
@@ -927,6 +1095,200 @@ func _render_evaluated_state(bg_name: String, dlg_pos: Vector2, speaker: String,
 
 	if is_instance_valid(_overlay):
 		_overlay.queue_redraw()
+
+
+func _sync_preview_images(active_images: Dictionary) -> void:
+	for existing_id in _image_nodes.keys():
+		if not active_images.has(existing_id):
+			var old_n: TextureRect = _image_nodes[existing_id]
+			if is_instance_valid(old_n):
+				old_n.queue_free()
+			_image_nodes.erase(existing_id)
+
+	for img_id in active_images.keys():
+		var data: Dictionary = active_images[img_id]
+		var parent_layer := _image_layer_above if String(data.get("layer", "below_dialogue")) == "above_dialogue" else _image_layer_below
+		var node: TextureRect = _image_nodes.get(img_id)
+		if node == null:
+			node = TextureRect.new()
+			node.name = "Img_" + String(img_id)
+			node.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			node.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			parent_layer.add_child(node)
+			_image_nodes[img_id] = node
+		elif node.get_parent() != parent_layer:
+			node.get_parent().remove_child(node)
+			parent_layer.add_child(node)
+
+		var tex := AssetLoader.load_image(String(data.get("image", "")))
+		node.texture = tex
+		var fit := String(data.get("fit", "center"))
+		var sc := clampf(float(data.get("scale", 0.75)), 0.1, 3.0)
+		if fit == "fullscreen":
+			node.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			node.position = Vector2.ZERO
+			node.size = Vector2(BASE_W, BASE_H)
+		else:
+			node.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			var aspect := 16.0 / 9.0
+			if tex != null and tex.get_size().y > 0.0:
+				aspect = tex.get_size().x / tex.get_size().y
+			var h := BASE_IMAGE_HEIGHT * sc
+			var w := h * aspect
+			if fit == "center":
+				if w > BASE_W * 0.92:
+					w = BASE_W * 0.92
+					h = w / maxf(aspect, 0.01)
+				node.size = Vector2(w, h)
+				node.position = Vector2((BASE_W - w) * 0.5, (BASE_H - 160.0 - h) * 0.5 + 20.0)
+			else:
+				node.size = Vector2(w, h)
+				node.position = Vector2(float(data.get("x", 640.0)) - w * 0.5, float(data.get("y", 320.0)) - h * 0.5)
+
+
+func _sync_preview_video(active_video: Dictionary, is_live: bool) -> void:
+	if active_video.is_empty() or String(active_video.get("video", "")).is_empty():
+		_video_layer.visible = false
+		if _video_player.is_playing():
+			_video_player.stop()
+		_video_player.stream = null
+		return
+
+	var vname := String(active_video.get("video", ""))
+	var layer := String(active_video.get("layer", "above_dialogue"))
+	var fit := String(active_video.get("fit", "contain"))
+	var vloop := bool(active_video.get("loop", false))
+	var vwait := bool(active_video.get("wait_until_finished", true))
+
+	if layer == "below_dialogue":
+		_stage_root.move_child(_video_layer, _char_layer.get_index() + 1)
+		_video_bg.visible = false
+	else:
+		_stage_root.move_child(_video_layer, _image_layer_above.get_index() + 1)
+		_video_bg.visible = true
+
+	_video_aspect.stretch_mode = AspectRatioContainer.STRETCH_COVER if fit == "cover" else AspectRatioContainer.STRETCH_FIT
+	_video_layer.visible = true
+
+	var stream := AssetLoader.load_video(vname)
+	if is_live and stream != null:
+		_video_badge_panel.visible = false
+		if _video_player.stream != stream or not _video_player.is_playing():
+			_video_player.stop()
+			_video_player.stream = stream
+			var vol := clampf(float(active_video.get("volume", 1.0)) * SettingsManager.music_volume, 0.0, 1.0)
+			_video_player.volume_db = linear_to_db(maxf(vol, 0.0001))
+			_video_player.play()
+	else:
+		if _video_player.is_playing():
+			_video_player.stop()
+		_video_player.stream = null
+		_video_badge_panel.visible = true
+		var mode_tag := ("Loop" if vloop else "Once") + ("  •  Blocking" if vwait else "  •  Background")
+		var status_tag := "" if stream != null else "\n(Video file not found — import .ogv into assets/videos/)"
+		_video_badge_label.text = "▶ VIDEO: %s\n%s%s" % [vname, mode_tag, status_tag]
+
+
+func _sync_preview_popup(active_popup: Dictionary, is_live: bool) -> void:
+	for c in _popup_center.get_children():
+		c.queue_free()
+	for c in _popup_toast_anchor.get_children():
+		c.queue_free()
+
+	if active_popup.is_empty():
+		_popup_layer.visible = false
+		return
+
+	var is_blocking := bool(active_popup.get("blocking", true))
+	var style_name := String(active_popup.get("style", "info"))
+	var accent := Color(0.35, 0.60, 0.98, 1.0)
+	match style_name:
+		"warning": accent = Color(0.96, 0.62, 0.08, 1.0)
+		"error": accent = Color(0.94, 0.30, 0.30, 1.0)
+		"success": accent = Color(0.22, 0.82, 0.56, 1.0)
+
+	_popup_layer.visible = true
+	_popup_dimmer.visible = is_blocking
+	_popup_center.visible = is_blocking
+	_popup_toast_anchor.visible = not is_blocking
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(540, 0) if is_blocking else Vector2(460, 0)
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.09, 0.11, 0.16, 0.96)
+	sb.border_width_top = 4
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	sb.border_color = accent
+	sb.set_corner_radius_all(10)
+	sb.content_margin_left = 24
+	sb.content_margin_right = 24
+	sb.content_margin_top = 18
+	sb.content_margin_bottom = 20
+	card.add_theme_stylebox_override("panel", sb)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(vb)
+
+	var hdr := Label.new()
+	hdr.text = String(active_popup.get("title", "Notice"))
+	hdr.add_theme_font_size_override("font_size", 22 if is_blocking else 18)
+	hdr.add_theme_color_override("font_color", accent.lightened(0.28))
+	hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(hdr)
+
+	var img_name := String(active_popup.get("image", ""))
+	if not img_name.is_empty():
+		var tex := AssetLoader.load_image(img_name)
+		if tex != null:
+			var tr := TextureRect.new()
+			tr.texture = tex
+			tr.custom_minimum_size = Vector2(0, 180 if is_blocking else 96)
+			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			vb.add_child(tr)
+
+	var msg_txt := String(active_popup.get("message", ""))
+	if not msg_txt.is_empty():
+		var body := RichTextLabel.new()
+		body.bbcode_enabled = true
+		body.fit_content = true
+		body.scroll_active = false
+		body.text = msg_txt
+		body.add_theme_font_size_override("normal_font_size", 17 if is_blocking else 15)
+		body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_child(body)
+
+	if is_blocking:
+		var btn_row := HBoxContainer.new()
+		btn_row.alignment = BoxContainer.ALIGNMENT_END
+		btn_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_child(btn_row)
+		var ok_btn := Button.new()
+		ok_btn.text = String(active_popup.get("button_text", "OK"))
+		ok_btn.custom_minimum_size = Vector2(128, 42)
+		if is_live:
+			ok_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+			ok_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			ok_btn.pressed.connect(func():
+				if _is_live_preview:
+					_preview_waiting_auto = false
+					preview_step_finished.emit(_preview_active_seq_idx)
+			)
+		else:
+			ok_btn.disabled = true
+			ok_btn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn_row.add_child(ok_btn)
+		_popup_center.add_child(card)
+	else:
+		_popup_toast_anchor.add_child(card)
 
 
 func _draw_overlay() -> void:

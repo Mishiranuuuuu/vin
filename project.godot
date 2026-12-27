@@ -19,6 +19,7 @@ config/icon="res://icon.svg"
 
 GameBootstrap="*res://core/game_bootstrap.gd"
 SettingsManager="*res://core/settings_manager.gd"
+CrashHandler="*res://core/crash_handler.gd"
 AudioManager="*res://core/audio_manager.gd"
 SaveManager="*res://core/save_manager.gd"
 MetaOS="*res://core/meta_os.gd"

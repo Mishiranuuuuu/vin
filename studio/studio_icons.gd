@@ -43,6 +43,8 @@ const ICON_PATHS := {
 
 	# Stage & Audio Cues
 	"image": '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5" fill="COLOR" stroke="none"/><polyline points="21 16 15.5 10.5 6 20"/>',
+	"video": '<rect x="2" y="5" width="15" height="14" rx="2"/><polygon points="22 7 17 12 22 17 22 7"/>',
+	"popup": '<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="12" y1="12" x2="12" y2="15"/><circle cx="12" cy="17.5" r="0.8" fill="COLOR" stroke="none"/>',
 	"dialog_box": '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="6" y="13" width="12" height="4" rx="1"/>',
 	"reset": '<polyline points="3 4 3 10 9 10"/><path d="M3.5 15a8.5 8.5 0 1 0 2.1-8.5L3 10"/>',
 	"music": '<path d="M9 18V5l12-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="18.5" cy="16" r="2.5"/>',

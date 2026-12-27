@@ -1572,7 +1572,7 @@
 					"kind": "set_shader",
 					"params": {
 						"character": "Sakura",
-						"duration_ms": 300,
+						"duration_ms": 300.0,
 						"easing": "EASE_OUT_CUBIC",
 						"intensity": 0.59,
 						"shader": "pixelate",
@@ -2213,14 +2213,52 @@
 					"track": "dialogue"
 				},
 				{
-					"beat": 5,
+					"beat": 8,
 					"duration_ms": 0,
-					"enter_ms": 0,
+					"enter_ms": 500,
 					"exit_ms": 0,
 					"id": "w_j5",
 					"kind": "jump",
 					"params": {
 						"target": "intro"
+					},
+					"span": 1,
+					"track": "dialogue"
+				},
+				{
+					"beat": 5,
+					"duration_ms": 2500,
+					"enter_ms": 0,
+					"exit_ms": 0,
+					"id": "clip_489019_3",
+					"kind": "popup",
+					"params": {
+						"blocking": false,
+						"button_text": "OK",
+						"duration_ms": 2500,
+						"image": "",
+						"message": "This is an in-game popup! This one does wait for any player inupt and display for set amount of time",
+						"style": "info",
+						"title": "Notice - Sakura"
+					},
+					"span": 2,
+					"track": "dialogue"
+				},
+				{
+					"beat": 7,
+					"duration_ms": 1000,
+					"enter_ms": 500,
+					"exit_ms": 0,
+					"id": "clip_628159_6",
+					"kind": "popup",
+					"params": {
+						"blocking": true,
+						"button_text": "OK",
+						"duration_ms": 1000,
+						"image": "",
+						"message": "This is an in-game popup! This one wait untill player click the button in order to continue",
+						"style": "info",
+						"title": "Notice - Sakura"
 					},
 					"span": 1,
 					"track": "dialogue"

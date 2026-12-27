@@ -14,6 +14,7 @@ const KIND_META := {
 	"say": {"title": "Dialogue Line", "cat": "DIALOGUE", "color": "#4f86f7"},
 	"narrator": {"title": "Narrator Line", "cat": "DIALOGUE", "color": "#4f86f7"},
 	"choice": {"title": "Choice Menu", "cat": "DIALOGUE", "color": "#4f86f7"},
+	"popup": {"title": "In-Game Popup", "cat": "DIALOGUE", "color": "#4f86f7"},
 	"jump": {"title": "Jump to Scene", "cat": "FLOW", "color": "#4f86f7"},
 	"wait": {"title": "Wait / Pause", "cat": "FLOW", "color": "#4f86f7"},
 	"show_char": {"title": "Show Character", "cat": "CHARACTER", "color": "#f472b6"},
@@ -21,6 +22,10 @@ const KIND_META := {
 	"scale_char": {"title": "Scale Character", "cat": "CHARACTER", "color": "#f472b6"},
 	"hide_char": {"title": "Hide Character", "cat": "CHARACTER", "color": "#f472b6"},
 	"scene": {"title": "Set Background", "cat": "BACKGROUND", "color": "#34d399"},
+	"show_image": {"title": "Show Image / CG", "cat": "MEDIA", "color": "#34d399"},
+	"hide_image": {"title": "Hide Image / CG", "cat": "MEDIA", "color": "#34d399"},
+	"play_video": {"title": "Play Video (.ogv)", "cat": "MEDIA", "color": "#34d399"},
+	"stop_video": {"title": "Stop Video", "cat": "MEDIA", "color": "#34d399"},
 	"dialog_slide": {"title": "Slide Dialogue Box", "cat": "STAGE UI", "color": "#34d399"},
 	"dialog_reset": {"title": "Reset Dialogue Box", "cat": "STAGE UI", "color": "#34d399"},
 	"set_shader": {"title": "Shader FX", "cat": "SHADER FX", "color": "#e879f9"},
@@ -243,6 +248,31 @@ func inspect_clip(clip: Dictionary) -> void:
 			_add_bbcode_editor(prop_card, "Narration Text", String(p.get("text", "")), func(v: String): _set_param("text", v))
 		"choice":
 			_add_choice_editor(prop_card, p)
+		"popup":
+			_add_text_row(prop_card, "Popup Title", String(p.get("title", "Notice")), func(v: String): _set_param("title", v), "e.g. Item Obtained!")
+			_add_bbcode_editor(prop_card, "Message Text", String(p.get("message", "")), func(v: String): _set_param("message", v))
+			_add_dropdown_or_text(prop_card, "Accent Style", String(p.get("style", "info")), ["info", "success", "warning", "error"], func(v: String): _set_param("style", v))
+			_add_bool_row(prop_card, "Wait for Player Click (Blocking)", bool(p.get("blocking", true)), func(v: bool):
+				_set_param("blocking", v)
+				inspect_clip(_clip)
+			)
+			if bool(p.get("blocking", true)):
+				_add_text_row(prop_card, "Button Label", String(p.get("button_text", "OK")), func(v: String): _set_param("button_text", v), "OK")
+			else:
+				_add_info(prop_card, "Non-blocking toast: auto-hides after Timing → Duration (ms), or 3200ms if 0.")
+			var img_opts: Array = [""]
+			for im in _assets.get("images", []):
+				img_opts.append(im)
+			for bg in _assets.get("backgrounds", []):
+				if not img_opts.has(bg):
+					img_opts.append(bg)
+			var pop_img := String(p.get("image", ""))
+			if not pop_img.is_empty():
+				_add_texture_preview(prop_card, AssetLoader.load_image(pop_img), 84)
+			_add_dropdown_or_text(prop_card, "Optional Image (blank = none)", pop_img, img_opts, func(v: String):
+				_set_param("image", v)
+				inspect_clip(_clip)
+			)
 		"jump":
 			_add_dropdown_or_text(prop_card, "Target Scene", String(p.get("target", "")), _assets.get("sequences", []), func(v: String): _set_param("target", v))
 		"wait":
@@ -308,6 +338,54 @@ func inspect_clip(clip: Dictionary) -> void:
 				if is_instance_valid(bg_prev):
 					bg_prev.texture = AssetLoader.load_background(v)
 			)
+
+		"show_image":
+			var all_imgs: Array = []
+			for im in _assets.get("images", []):
+				all_imgs.append(im)
+			for bg in _assets.get("backgrounds", []):
+				if not all_imgs.has(bg):
+					all_imgs.append(bg)
+			for ch in _assets.get("characters", []):
+				if not all_imgs.has(ch):
+					all_imgs.append(ch)
+			var im_prev := _add_texture_preview(prop_card, AssetLoader.load_image(String(p.get("image", ""))), 104)
+			_add_text_row(prop_card, "Image Slot ID", String(p.get("id", "cg_1")), func(v: String): _set_param("id", v), "e.g. cg_1")
+			_add_dropdown_or_text(prop_card, "Image / CG Asset", String(p.get("image", "")), all_imgs, func(v: String):
+				_set_param("image", v)
+				if is_instance_valid(im_prev):
+					im_prev.texture = AssetLoader.load_image(v)
+			)
+			var cur_fit := String(p.get("fit", "center"))
+			_add_dropdown_or_text(prop_card, "Layout / Fit Mode", cur_fit, ["center", "fullscreen", "custom"], func(v: String):
+				_set_param("fit", v)
+				inspect_clip(_clip)
+			)
+			_add_dropdown_or_text(prop_card, "Stage Layer", String(p.get("layer", "below_dialogue")), ["below_dialogue", "above_dialogue"], func(v: String): _set_param("layer", v))
+			if cur_fit != "fullscreen":
+				var im_sc := _add_float_row(prop_card, "Scale", float(p.get("scale", 0.75)), 0.1, 3.0, 0.05, func(v: float): _set_param("scale", v))
+				_add_scale_presets(prop_card, im_sc, func(sc: float): _set_param("scale", sc))
+			if cur_fit == "custom":
+				_add_float_row(prop_card, "Center X", float(p.get("x", 640.0)), -400.0, 1680.0, 5.0, func(v: float): _set_param("x", v))
+				_add_float_row(prop_card, "Center Y", float(p.get("y", 320.0)), -400.0, 1120.0, 5.0, func(v: float): _set_param("y", v))
+			_add_info(prop_card, "Tip: Stretch Length (s) > 1 on the timeline to auto-hide this image when its span ends.")
+
+		"hide_image":
+			_add_text_row(prop_card, "Image Slot ID (or 'all')", String(p.get("id", "cg_1")), func(v: String): _set_param("id", v), "cg_1 or all")
+			_add_info(prop_card, "Fades out over Timing → Duration (ms) and removes the overlay image.")
+
+		"play_video":
+			_add_dropdown_or_text(prop_card, "Video File (.ogv)", String(p.get("video", "")), _assets.get("videos", []), func(v: String): _set_param("video", v))
+			_add_dropdown_or_text(prop_card, "Stage Layer", String(p.get("layer", "above_dialogue")), ["above_dialogue", "below_dialogue"], func(v: String): _set_param("layer", v))
+			_add_dropdown_or_text(prop_card, "Fit Mode", String(p.get("fit", "contain")), ["contain", "cover"], func(v: String): _set_param("fit", v))
+			_add_float_row(prop_card, "Volume (0..1)", float(p.get("volume", 1.0)), 0.0, 1.0, 0.05, func(v: float): _set_param("volume", v))
+			_add_bool_row(prop_card, "Loop Video", bool(p.get("loop", false)), func(v: bool): _set_param("loop", v))
+			_add_bool_row(prop_card, "Wait Until Finished", bool(p.get("wait_until_finished", true)), func(v: bool): _set_param("wait_until_finished", v))
+			_add_bool_row(prop_card, "Allow Click/Space Skip", bool(p.get("allow_skip", true)), func(v: bool): _set_param("allow_skip", v))
+			_add_info(prop_card, "Import .ogv (Ogg Theora) videos into assets/videos/. Uncheck 'Wait Until Finished' + enable 'Loop' for background videos.")
+
+		"stop_video":
+			_add_info(prop_card, "Stops and hides any currently playing video.")
 
 		"dialog_slide":
 			_add_float_row(prop_card, "Target X", float(p.get("x", 100.0)), -400.0, 1400.0, 5.0, func(v: float): _set_param("x", v))

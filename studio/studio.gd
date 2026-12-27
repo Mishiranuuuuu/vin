@@ -18,7 +18,8 @@ var _history := ProjectHistory.new(40)
 var _play_window: Window = null
 var _auto_preview_playing: bool = false
 var _auto_preview_timer: float = 0.0
-var _asset_catalog: Dictionary = {"backgrounds": [], "characters": [], "audio": [], "sequences": []}
+var _preview_carry_state: Dictionary = {}
+var _asset_catalog: Dictionary = {"backgrounds": [], "characters": [], "images": [], "audio": [], "videos": [], "shaders": [], "sequences": []}
 var _bin_sections: Array[Dictionary] = [] # [{header: Label, container: Control, items: Array[Control]}]
 
 var _title_label: Label
@@ -259,6 +260,7 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	fp.add_item("Import Character Sprite(s)...", 6)
 	fp.add_item("Import Audio (BGM / SFX)...", 7)
 	fp.add_item("Import Shader (.gdshader)...", 8)
+	fp.add_item("Import Video (.ogv)...", 9)
 	fp.add_separator()
 	fp.add_item("Export Game (.exe + .pck)...", 4)
 	fp.id_pressed.connect(_on_file_menu_id)
@@ -777,6 +779,7 @@ func _scan_assets(preserve_tab: bool = false, switch_to_assets: bool = false) ->
 	_asset_catalog["characters"] = _list_names_in_dir("res://assets/characters", [".png", ".jpg", ".jpeg", ".webp"])
 	_asset_catalog["images"] = _list_names_in_dir("res://assets/images", [".png", ".jpg", ".jpeg", ".webp"])
 	_asset_catalog["audio"] = _list_names_in_dir("res://assets/audio/music", [".wav", ".ogg", ".mp3"])
+	_asset_catalog["videos"] = _list_names_in_dir("res://assets/videos", [".ogv", ".webm", ".mp4"])
 	_asset_catalog["shaders"] = ShaderLibrary.list_custom_shaders()
 	var prev_tab := _bin_tabs.current_tab if is_instance_valid(_bin_tabs) and _bin_tabs.get_tab_count() > 0 else 0
 	_rebuild_bin_tabs()
@@ -833,6 +836,7 @@ func _rebuild_bin_tabs() -> void:
 		["Dialogue Line", {"kind": "say"}, "#4f86f7", "Character speaks with name tag", "message"],
 		["Narrator Line", {"kind": "narrator"}, "#4f86f7", "Story narration without speaker", "edit"],
 		["Choice Menu", {"kind": "choice"}, "#4f86f7", "Branch story on player choice", "branch"],
+		["In-Game Popup", {"kind": "popup"}, "#4f86f7", "Styled modal alert or toast card inside game", "popup"],
 		["Jump to Scene", {"kind": "jump"}, "#4f86f7", "Go directly to another scene", "jump"],
 		["Wait / Pause", {"kind": "wait"}, "#4f86f7", "Brief timed delay in ms", "clock"],
 	])
@@ -842,8 +846,12 @@ func _rebuild_bin_tabs() -> void:
 		["Scale Character", {"kind": "scale_char"}, "#f472b6", "Zoom character in or out", "scale"],
 		["Hide Character", {"kind": "hide_char"}, "#f472b6", "Remove character from stage", "user_hide"],
 	])
-	_add_bin_section(story_box, "STAGE & AUDIO", [
+	_add_bin_section(story_box, "STAGE, MEDIA & AUDIO", [
 		["Set Background", {"kind": "scene"}, "#34d399", "Change the scene backdrop", "image"],
+		["Show Image / CG", {"kind": "show_image"}, "#34d399", "Display an overlay CG or picture", "image"],
+		["Hide Image / CG", {"kind": "hide_image"}, "#34d399", "Fade out an overlay image", "close"],
+		["Play Video (.ogv)", {"kind": "play_video"}, "#34d399", "Play cutscene or looping video", "video"],
+		["Stop Video", {"kind": "stop_video"}, "#34d399", "Stop currently playing video", "stop"],
 		["Slide Dialogue Box", {"kind": "dialog_slide"}, "#34d399", "Animate dialogue box position", "dialog_box"],
 		["Reset Dialogue Box", {"kind": "dialog_reset"}, "#34d399", "Return box to default bottom", "reset"],
 		["Play Music (BGM)", {"kind": "play_music"}, "#a78bfa", "Start background music track", "music"],
@@ -892,13 +900,25 @@ func _rebuild_bin_tabs() -> void:
 	for iname in _asset_catalog.get("images", []):
 		img_entries.append([
 			_pretty_asset_name(iname),
-			{"kind": "change_wallpaper", "params": {"image": iname}},
-			"#f59e0b",
-			AssetLoader.load_background(iname),
+			{"kind": "show_image", "params": {"id": "cg_1", "image": iname, "fit": "center"}},
+			"#34d399",
+			AssetLoader.load_image(iname),
 			iname,
 		])
 	if not img_entries.is_empty():
-		_add_bin_thumb_grid(assets_box, "WALLPAPERS / IMAGES", img_entries)
+		_add_bin_thumb_grid(assets_box, "IMAGES / CGs", img_entries)
+
+	var video_entries: Array = []
+	for vname in _asset_catalog.get("videos", []):
+		video_entries.append([
+			_pretty_asset_name(vname),
+			{"kind": "play_video", "params": {"video": vname, "loop": false, "wait_until_finished": true}},
+			"#34d399",
+			"assets/videos/%s" % vname,
+			"video",
+		])
+	if not video_entries.is_empty():
+		_add_bin_section(assets_box, "VIDEOS (.ogv)", video_entries)
 
 	var shader_entries: Array = []
 	for sh_item in ShaderLibrary.list_all_shaders():
@@ -1270,7 +1290,8 @@ func _sync_inspector() -> void:
 
 func _refresh_stage() -> void:
 	var seq := _get_current_sequence()
-	_stage.evaluate_sequence_at_beat(seq, current_beat, safe_meta_preview)
+	var entry_state := TimelineEvaluator.compute_scene_entry_state(project, current_seq_name, StagePreview.DEFAULT_DIALOG_POS, safe_meta_preview)
+	_stage.evaluate_sequence_at_beat(seq, current_beat, safe_meta_preview, entry_state)
 	_stage.set_transport_state(current_beat, _get_last_populated_beat(seq), _auto_preview_playing)
 
 
@@ -1520,6 +1541,7 @@ func _on_file_menu_id(id: int) -> void:
 		6: _open_asset_import_dialog("characters")
 		7: _open_asset_import_dialog("audio")
 		8: _open_asset_import_dialog("shaders")
+		9: _open_asset_import_dialog("videos")
 
 
 func _build_asset_import_bar(parent: VBoxContainer) -> void:
@@ -1547,7 +1569,9 @@ func _build_asset_import_bar(parent: VBoxContainer) -> void:
 		["+ BG", "Import background image(s) (PNG/JPG/WEBP)", "backgrounds"],
 		["+ Char", "Import character sprite(s) (PNG/JPG/WEBP)", "characters"],
 		["+ Audio", "Import music or SFX (WAV/OGG/MP3)", "audio"],
-		["+ Image", "Import wallpaper or misc image (PNG/JPG/WEBP)", "images"],
+		["+ Image", "Import CG / overlay image (PNG/JPG/WEBP)", "images"],
+		["+ Video", "Import video clip (.ogv Ogg Theora)", "videos"],
+		["+ Shader", "Import custom Godot .gdshader file", "shaders"],
 	]:
 		var b := Button.new()
 		b.text = String(spec[0])
@@ -1558,16 +1582,6 @@ func _build_asset_import_bar(parent: VBoxContainer) -> void:
 		var cat: String = String(spec[2])
 		b.pressed.connect(func(): _open_asset_import_dialog(cat))
 		grid.add_child(b)
-
-	var sh_btn := Button.new()
-	sh_btn.text = "+ Shader (.gdshader)"
-	sh_btn.icon = StudioIcons.get_icon("sparkles", 12, Color("#e879f9"))
-	sh_btn.tooltip_text = "Import custom Godot .gdshader file into assets/shaders/"
-	sh_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sh_btn.add_theme_font_size_override("font_size", 11)
-	sh_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	sh_btn.pressed.connect(func(): _open_asset_import_dialog("shaders"))
-	vb.add_child(sh_btn)
 
 	var util_row := HBoxContainer.new()
 	util_row.add_theme_constant_override("separation", 4)
@@ -1604,6 +1618,9 @@ func _open_asset_import_dialog(category: String) -> void:
 		"shaders":
 			_asset_import_dialog.title = "Import Custom Shader (.gdshader)"
 			_asset_import_dialog.filters = PackedStringArray(["*.gdshader ; Godot CanvasItem Shaders"])
+		"videos":
+			_asset_import_dialog.title = "Import Video (.ogv Ogg Theora)"
+			_asset_import_dialog.filters = PackedStringArray(["*.ogv ; Ogg Theora Video (Godot Native)"])
 		"characters":
 			_asset_import_dialog.title = "Import Character Sprite(s)"
 			_asset_import_dialog.filters = PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; Image Files"])
@@ -1624,6 +1641,7 @@ func _on_os_files_dropped(files: PackedStringArray) -> void:
 	var audio_files := PackedStringArray()
 	var img_files := PackedStringArray()
 	var shader_files := PackedStringArray()
+	var video_files := PackedStringArray()
 	for p in files:
 		var ext := p.get_extension().to_lower()
 		if ext in ["wav", "ogg", "mp3"]:
@@ -1632,6 +1650,8 @@ func _on_os_files_dropped(files: PackedStringArray) -> void:
 			img_files.append(p)
 		elif ext == "gdshader":
 			shader_files.append(p)
+		elif ext == "ogv":
+			video_files.append(p)
 		elif ext == "json":
 			var loaded := TimelineData.load_from_file(p)
 			if not loaded.is_empty():
@@ -1643,6 +1663,8 @@ func _on_os_files_dropped(files: PackedStringArray) -> void:
 		_import_asset_files(audio_files, "audio")
 	if not shader_files.is_empty():
 		_import_asset_files(shader_files, "shaders")
+	if not video_files.is_empty():
+		_import_asset_files(video_files, "videos")
 	if not img_files.is_empty():
 		_pending_dropped_images = img_files
 		_drop_import_dialog.popup_centered(Vector2i(360, 190))
@@ -1656,6 +1678,7 @@ func _import_asset_files(paths: PackedStringArray, category: String) -> int:
 		"characters": target_res_dir = "res://assets/characters"
 		"audio": target_res_dir = "res://assets/audio/music"
 		"images": target_res_dir = "res://assets/images"
+		"videos": target_res_dir = "res://assets/videos"
 		"shaders": target_res_dir = "res://assets/shaders"
 	var target_abs_dir := ProjectSettings.globalize_path(target_res_dir)
 	DirAccess.make_dir_recursive_absolute(target_abs_dir)
@@ -1982,11 +2005,13 @@ func _toggle_auto_preview(enabled: bool) -> void:
 			return
 		if current_beat > max_b:
 			current_beat = 0
+		_preview_carry_state = TimelineEvaluator.compute_scene_entry_state(project, current_seq_name, StagePreview.DEFAULT_DIALOG_POS, safe_meta_preview)
 		_timeline.set_playhead(current_beat)
 		_stage.set_transport_state(current_beat, max_b, true)
-		_stage.play_live_beat(seq, current_beat, safe_meta_preview, true)
+		_stage.play_live_beat(seq, current_beat, safe_meta_preview, true, _preview_carry_state)
 		_status_label.text = "Auto Preview playing — click stage to skip/advance, Space to stop"
 	else:
+		_preview_carry_state = {}
 		_stage.stop_live_preview()
 		AudioManager.stop_music()
 		_stage.set_transport_state(current_beat, _get_last_populated_beat(seq), false)
@@ -2029,7 +2054,7 @@ func _on_preview_step_finished(finished_seq_idx: int) -> void:
 		current_beat += 1
 		_timeline.set_playhead(current_beat)
 		_stage.set_transport_state(current_beat, max_b, true)
-		_stage.play_live_beat(seq, current_beat, safe_meta_preview, false)
+		_stage.play_live_beat(seq, current_beat, safe_meta_preview, false, _preview_carry_state)
 	else:
 		_toggle_auto_preview(false)
 
@@ -2044,6 +2069,12 @@ func _on_preview_choice_selected(target_scene: String) -> void:
 
 
 func _preview_jump_to_scene(scene_name: String) -> void:
+	# Snapshot live persistent state (BG, characters, BGM, shaders, images, video, dialog pos, vars)
+	# from the departing scene so editor preview carries state seamlessly just like the built game!
+	var prev_seq := _get_current_sequence()
+	var prev_eval := TimelineEvaluator.evaluate_state_at(prev_seq, current_beat, StagePreview.DEFAULT_DIALOG_POS, safe_meta_preview, _preview_carry_state)
+	_preview_carry_state = TimelineEvaluator.extract_carryover_state(prev_eval)
+
 	current_seq_name = scene_name
 	current_beat = 0
 	selected_clip_id = ""
@@ -2052,7 +2083,7 @@ func _preview_jump_to_scene(scene_name: String) -> void:
 	var max_b := TimelineEvaluator.get_max_executable_seq(seq.get("clips", []))
 	_timeline.set_sequence(seq, current_beat, "")
 	_stage.set_transport_state(current_beat, max_b, true)
-	_stage.play_live_beat(seq, current_beat, safe_meta_preview, true)
+	_stage.play_live_beat(seq, current_beat, safe_meta_preview, true, _preview_carry_state)
 	_status_label.text = "Auto Preview -> Scene '%s'" % scene_name
 
 

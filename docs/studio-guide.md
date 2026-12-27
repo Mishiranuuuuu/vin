@@ -23,7 +23,7 @@ Use the **File** menu in the top-left bar:
 - **New Project**: Starts an empty project (`intro` scene) at `user://new_story.vntl.json`.
 - **Open Project...**: Loads any `.vntl.json` or `.json` timeline file. You can also drop a `.json` timeline file directly onto the Vin Studio window to open it.
 - **Save (`Ctrl+S`) / Save As...**: Writes the current project to disk as formatted JSON.
-- **Import Background(s) / Character Sprite(s) / Audio / Shader (`.gdshader`)**: Copies media or shader files into `res://assets/`.
+- **Import Background(s) / Character Sprite(s) / Audio / Shader (`.gdshader`) / Video (`.ogv`)**: Copies media or shader files into `res://assets/`.
 - **Export Game (`.exe` + `.pck`)...**: Opens the standalone game exporter (see [Exporting Standalone Games](exporting.md)).
 
 ### Scenes (Sequences)
@@ -60,17 +60,21 @@ The **Assets** tab in the left dock automatically scans:
 | Backgrounds | `res://assets/backgrounds/` | `.png`, `.jpg`, `.jpeg`, `.webp` | `scene` |
 | Character Sprites | `res://assets/characters/` | `.png`, `.jpg`, `.jpeg`, `.webp` | `show_char` |
 | Music / Audio | `res://assets/audio/music/` | `.wav`, `.ogg`, `.mp3` | `play_music` |
-| Wallpapers / Images | `res://assets/images/` | `.png`, `.jpg`, `.jpeg`, `.webp` | `change_wallpaper` |
+| Images / CGs | `res://assets/images/` | `.png`, `.jpg`, `.jpeg`, `.webp` | `show_image` |
+| Videos | `res://assets/videos/` | `.ogv` (Ogg Theora) | `play_video` |
 | Shaders | `res://assets/shaders/` | `.gdshader` (plus 9 built-in presets) | `set_shader` |
 
 You can add new assets in three ways:
 
-1. Click **+ BG**, **+ Char**, **+ Audio**, **+ Image**, or **+ Shader (`.gdshader`)** at the top of the **Assets** tab.
+1. Click **+ BG**, **+ Char**, **+ Audio**, **+ Image**, **+ Video**, or **+ Shader** at the top of the **Assets** tab.
 2. Choose **File → Import ...** from the top menu.
 3. **Drag files from your OS file explorer** straight onto the Vin Studio window:
    - Audio files (`.wav`, `.ogg`, `.mp3`) are copied into `assets/audio/music/` immediately.
+   - Video files (`.ogv`) are copied into `assets/videos/` immediately.
    - Shader files (`.gdshader`) are copied into `assets/shaders/` immediately.
-   - Image files (`.png`, `.jpg`, `.jpeg`, `.webp`) open a prompt asking whether to import them into Backgrounds, Character Sprites, or Wallpapers / Misc Images.
+   - Image files (`.png`, `.jpg`, `.jpeg`, `.webp`) open a prompt asking whether to import them into Backgrounds, Character Sprites, or Images / CGs.
+
+> **Video format note**: Godot 4 natively plays `.ogv` (Ogg Theora) video files. To convert an `.mp4` or `.webm` video with FFmpeg: `ffmpeg -i input.mp4 -c:v libtheora -q:v 7 -c:a libvorbis -q:a 5 output.ogv`.
 
 Use the **Open Folder** button to view `assets/` in your file explorer, **Refresh** to rescan manually added files, or the play/stop button beside any audio track to audition it in place.
 
@@ -84,9 +88,9 @@ The search bar at the bottom of the left dock filters items across all three tab
 
 Every new scene starts with seven color-coded tracks:
 
-- **Dialogue** (`dialogue`) — `say`, `narrator`, `choice`, `jump`, `wait`
+- **Dialogue** (`dialogue`) — `say`, `narrator`, `choice`, `popup`, `jump`, `wait`
 - **Sakura** (`character`) — `show_char`, `move_char`, `scale_char`, `hide_char`
-- **Background & UI** (`background`) — `scene`, `dialog_slide`, `dialog_reset`
+- **Background & UI** (`background`) — `scene`, `show_image`, `hide_image`, `play_video`, `stop_video`, `dialog_slide`, `dialog_reset`
 - **Shaders & FX** (`fx`) — `set_shader`, `clear_shader` (see [Shaders & Post-FX Guide](shaders.md))
 - **Window / 4th Wall** (`meta`) — window animations, floating sub-windows, OS interactions
 - **Audio** (`audio`) — `play_music`, `stop_music`, `play_sound`
@@ -137,21 +141,29 @@ When a **clip is selected**, the Inspector shows:
   - **Quick Placement** (`Off-L`, `Left`, `Center`, `Right`, `Off-R`) and **Scale presets** (`0.6x`, `0.8x`, `1.0x`, `1.2x`) for characters, plus toggles to keep the character's current position or scale when only changing expressions.
   - **Resolution presets** (`1280×720`, `960×540`, `640×360`) for `resize_window`.
   - **Choice editor** to add/remove options and pick target scenes from a dropdown.
+  - **Popup, Image & Video editors** for styling in-game modal/toast popups, overlay CG layout/layers, and `.ogv` video playback options (see [In-Game Popups, Images & Video Guide](media-and-popups.md)).
   - **Shader parameter editors** with live sliders, toggles, and color pickers for all 9 built-in presets and custom `.gdshader` uniforms.
   - **Listen / Stop** preview buttons on audio clips.
 - **Duplicate** and **Delete** action buttons at the bottom.
 
 ---
 
-## Live Auto-Preview & Safe FX
+## Live Auto-Preview, Cross-Scene Carryover & Safe FX
+
+### Cross-Scene State Carryover
+
+Just like the built game runtime, Vin Studio carries persistent visual and audio state (background, character sprites, BGM, dialogue box position, active shaders, overlay images, and looping videos) across scenes:
+
+- When you select or scrub any reachable scene (for example, `character_demo` reached from `intro`), the Stage Preview automatically computes its entry state along the shortest path from `start_sequence`.
+- During inline **Auto-Preview**, clicking a Choice option or hitting a Jump clip carries the live state from the exact path you previewed into the next scene.
 
 ### Inline Auto-Preview
 
 Press **Space** or click **Preview** beneath the stage to play the scene directly inside the editor:
 
-- Plays typewriter text, eased character moves/scales, dialogue slides, in-stage shake, fade-in/fade-out timing, and BGM/SFX audio.
+- Plays typewriter text, eased character moves/scales, dialogue slides, in-stage shake, fade-in/fade-out timing, shaders, overlay images, `.ogv` videos, in-game popups, and BGM/SFX audio.
 - Moves the playhead smoothly across the timeline and auto-scrolls the timeline horizontally to keep the playhead in view.
-- Pauses on **Choice Menu** clips so you can click an option right inside the stage preview to jump to its target scene.
+- Pauses on **Choice Menu** clips so you can click an option right inside the stage preview to jump to its target scene, and makes blocking **In-Game Popup** buttons clickable right on the stage.
 - Follows **Jump to Scene** clips automatically.
 
 ### Safe FX Mode

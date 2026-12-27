@@ -49,10 +49,11 @@ Open **Project → Export...**, select the `VinPlayer` preset (Windows Desktop),
 2. Fill in the export form:
    - **Game Title**: Shown on the Title Screen and window title bar.
    - **Subtitle (Optional)**: Shown beneath the title on the Title Screen.
+   - **Error Report URL (Opt.)**: Optional GitHub `issues/new` URL, `mailto:` address, or HTTP(S) JSON webhook for the in-game Crash Screen's **Send Error Report** button (see [Crash Handler & Error Reporting Guide](crash-handler.md)).
    - **Executable Name**: Filename without `.exe` (sanitized to letters, digits, `_`, `-`).
    - **Output Folder**: Defaults to `<project_root>/builds/<ExecutableName>/`.
 3. Choose packaging options:
-   - **Pack project assets into `game.pck`**: Packs all supported files from `assets/backgrounds/`, `assets/characters/`, `assets/audio/`, `assets/images/`, and `assets/shaders/`.
+   - **Pack project assets into `game.pck`**: Packs all supported files from `assets/backgrounds/`, `assets/characters/`, `assets/audio/`, `assets/images/`, `assets/videos/`, and `assets/shaders/`.
    - **Pack custom GDScript hooks (`stories/*.gd`)**: Packs `.gd` files from `res://stories/` so `call_script` hooks work in the exported build.
 4. Click **Export Game (`.exe` + `game.pck`)**.
 5. Once complete, use **Open Folder** to inspect the output or **Launch .exe** to test immediately.
@@ -75,6 +76,7 @@ Packed inside `game.pck` at `res://game_manifest.json`:
 {
 	"title": "My Visual Novel",
 	"subtitle": "Chapter 1",
+	"report_url": "",
 	"timeline": "res://timelines/story.vntl.json",
 	"exported_at": "2026-12-15T18:46:04",
 	"format_version": 1
@@ -90,10 +92,11 @@ Because `GameExporter` packs raw media files directly into `game.pck` without ru
 - **Images** (`AssetLoader`): Falls back to `Image.load_png_from_buffer`, `load_jpg_from_buffer`, or `load_webp_from_buffer` + mipmap generation, cached in memory as `ImageTexture`.
 - **Audio** (`AudioManager`): Falls back to `AudioStreamWAV.load_from_file`, `AudioStreamOggVorbis.load_from_file`, or `AudioStreamMP3` byte loading.
 
+- **Videos** (`AssetLoader`): Falls back to `VideoStreamTheora` for raw `.ogv` files packed into `game.pck`.
 - **Shaders** (`ShaderLibrary`): Reads raw `.gdshader` text directly from `game.pck` via `FileAccess` if not pre-imported as a Godot resource, and compiles it into a `Shader` at runtime.
 
 Supported packed extensions (`GameExporter.ALLOWED_ASSET_EXTS`):
-`png`, `jpg`, `jpeg`, `webp`, `wav`, `ogg`, `mp3`, `ttf`, `otf`, `woff2`, `txt`, `json`, `tres`, `gdshader`.
+`png`, `jpg`, `jpeg`, `webp`, `wav`, `ogg`, `mp3`, `ogv`, `ttf`, `otf`, `woff2`, `txt`, `json`, `tres`, `gdshader`.
 
 ---
 
@@ -101,4 +104,4 @@ Supported packed extensions (`GameExporter.ALLOWED_ASSET_EXTS`):
 
 - **Windows**: All features work, including window slide/resize/shake, floating sub-windows, native error alerts, PowerShell balloon notifications, and desktop wallpaper get/change/restore. Note that `MetaOS` saves the user's original wallpaper path and listens for `NOTIFICATION_WM_CLOSE_REQUEST` to restore it automatically if the player closes the game early.
 - **Linux / macOS**: The default `export_presets.cfg` ships with a Windows Desktop `VinPlayer` preset. To export for Linux or macOS, add a matching preset with the `vin_player` custom feature tag. On Linux and macOS, `notify` uses `notify-send` and `osascript` respectively, while `change_wallpaper` / `restore_wallpaper` are Windows-only no-ops.
-- **User data locations**: Exported games store settings in `user://settings.cfg` and saves/thumbnails in `user://saves/` (`slot_1.json`..`slot_9.json`, `slot_1.png`..`slot_9.png`, and `shutdown_resume.json`).
+- **User data locations**: Exported games store settings in `user://settings.cfg`, saves/thumbnails in `user://saves/` (`slot_1.json`..`slot_9.json`, `slot_1.png`..`slot_9.png`, and `shutdown_resume.json`), and crash tracebacks in `user://logs/`.

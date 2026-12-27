@@ -13,6 +13,13 @@ signal characters_cleared
 signal shader_applied(target: String, character: String, shader_name: String, intensity: float, uniforms: Dictionary, duration_ms: int, easing: String)
 signal shader_cleared(target: String, character: String, duration_ms: int)
 signal shaders_cleared
+signal image_shown(id: String, data: Dictionary, duration_ms: int)
+signal image_hidden(id: String, duration_ms: int)
+signal images_cleared
+signal video_started(data: Dictionary)
+signal video_stopped
+signal popup_shown(data: Dictionary)
+signal popup_closed
 signal dialogue_shown(speaker: String, text: String)
 signal dialogue_position_changed(pos: Vector2, duration_ms: int, easing: String)
 signal dialogue_position_reset
@@ -23,6 +30,8 @@ signal auto_mode_changed(enabled: bool)
 signal game_window_close_requested
 signal _advance_triggered
 signal _choice_picked(index: int)
+signal _popup_dismissed
+signal _video_finished
 signal _run_cancelled
 
 const DEFAULT_TITLE := "VisualBean Godot"
@@ -30,8 +39,12 @@ const DEFAULT_TITLE := "VisualBean Godot"
 var current_background: String = ""
 var current_speaker: String = ""
 var current_dialogue: String = ""
+var current_sequence_name: String = ""
+var current_beat_index: int = 0
 var visible_characters: Dictionary = {} # name -> { "image": String, "pos": Vector2, "scale": float }
 var active_shaders: Dictionary = {} # slot_key -> { "shader", "target", "character", "intensity", "uniforms" }
+var visible_images: Dictionary = {} # id -> { "id", "image", "fit", "x", "y", "scale", "layer" }
+var active_video: Dictionary = {} # { "video", "loop", "wait_until_finished", "allow_skip", "layer", "volume", "fit" }
 var custom_dialog_pos: Variant = null # Vector2 or null
 var backlog: Array[Dictionary] = [] # [{ "speaker": String, "text": String }]
 
@@ -53,6 +66,8 @@ var _choice_replay: Array[int] = []
 var _choice_replay_index: int = 0
 var _waiting_for_advance: bool = false
 var _waiting_for_choice: bool = false
+var _waiting_for_popup: bool = false
+var _waiting_for_video: bool = false
 var _intended_music: String = ""
 
 
@@ -120,22 +135,51 @@ func select_choice(index: int) -> void:
 		_choice_picked.emit(index)
 
 
+func dismiss_popup() -> void:
+	if _waiting_for_popup:
+		_waiting_for_popup = false
+		popup_closed.emit()
+		_popup_dismissed.emit()
+	else:
+		popup_closed.emit()
+
+
+func finish_video() -> void:
+	var was_blocking := _waiting_for_video
+	_waiting_for_video = false
+	if was_blocking or not bool(active_video.get("loop", false)):
+		active_video = {}
+	video_stopped.emit()
+	if was_blocking:
+		_video_finished.emit()
+
+
 func _cancel_active_run() -> void:
 	_run_id += 1
 	_waiting_for_advance = false
 	_waiting_for_choice = false
+	_waiting_for_popup = false
+	_waiting_for_video = false
 	choices_cleared.emit()
+	popup_closed.emit()
+	video_stopped.emit()
 	_run_cancelled.emit()
 	_advance_triggered.emit()
 	_choice_picked.emit(-1)
+	_popup_dismissed.emit()
+	_video_finished.emit()
 
 
 func _reset_visual_state() -> void:
 	current_background = ""
 	current_speaker = ""
 	current_dialogue = ""
+	current_sequence_name = ""
+	current_beat_index = 0
 	visible_characters.clear()
 	active_shaders.clear()
+	visible_images.clear()
+	active_video = {}
 	custom_dialog_pos = null
 	backlog.clear()
 	_intended_music = ""
@@ -143,6 +187,9 @@ func _reset_visual_state() -> void:
 	background_changed.emit("")
 	characters_cleared.emit()
 	shaders_cleared.emit()
+	images_cleared.emit()
+	video_stopped.emit()
+	popup_closed.emit()
 	dialogue_position_reset.emit()
 	dialogue_shown.emit("", "")
 
@@ -243,6 +290,116 @@ func clear_shader(run_id: int, target: String = "screen", character: String = ""
 	if is_skipping():
 		return
 	shader_cleared.emit(target, character, duration_ms)
+
+
+func show_image(run_id: int, id: String, image_name: String, fit: String = "center", x: float = 640.0, y: float = 320.0, scale_factor: float = 0.75, layer: String = "below_dialogue", duration_ms: int = 300) -> void:
+	if run_id != _run_id:
+		return
+	var img_id := id if not id.is_empty() else "cg_1"
+	var data := {
+		"id": img_id,
+		"image": image_name,
+		"fit": fit,
+		"x": x,
+		"y": y,
+		"scale": scale_factor,
+		"layer": layer,
+	}
+	visible_images[img_id] = data
+	if is_skipping():
+		return
+	image_shown.emit(img_id, data, duration_ms)
+
+
+func hide_image(run_id: int, id: String = "all", duration_ms: int = 300) -> void:
+	if run_id != _run_id:
+		return
+	if id == "all" or id.is_empty():
+		visible_images.clear()
+		if not is_skipping():
+			images_cleared.emit()
+		return
+	visible_images.erase(id)
+	if is_skipping():
+		return
+	image_hidden.emit(id, duration_ms)
+
+
+func play_video(run_id: int, video_name: String, loop: bool = false, wait_until_finished: bool = true, allow_skip: bool = true, layer: String = "above_dialogue", volume: float = 1.0, fit: String = "contain") -> bool:
+	if run_id != _run_id:
+		return false
+	var data := {
+		"video": video_name,
+		"loop": loop,
+		"wait_until_finished": wait_until_finished,
+		"allow_skip": allow_skip,
+		"layer": layer,
+		"volume": clampf(volume, 0.0, 1.0),
+		"fit": fit,
+	}
+	if wait_until_finished:
+		_current_step += 1
+		if _target_step >= 0 and _current_step < _target_step:
+			return true
+		if _target_step >= 0 and _current_step >= _target_step:
+			_target_step = -1
+		if video_name.is_empty():
+			return true
+		active_video = data
+		_waiting_for_video = true
+		video_started.emit(data)
+		await _video_finished
+		return run_id == _run_id
+	else:
+		if video_name.is_empty():
+			stop_video(run_id)
+			return true
+		active_video = data
+		if is_skipping():
+			return true
+		video_started.emit(data)
+		return true
+
+
+func stop_video(run_id: int) -> void:
+	if run_id != _run_id:
+		return
+	active_video = {}
+	if _waiting_for_video:
+		_waiting_for_video = false
+		video_stopped.emit()
+		_video_finished.emit()
+	elif not is_skipping():
+		video_stopped.emit()
+
+
+func show_popup(run_id: int, title: String, message: String, button_text: String = "OK", style: String = "info", image_name: String = "", blocking: bool = true, duration_ms: int = 0) -> bool:
+	if run_id != _run_id:
+		return false
+	var data := {
+		"title": title,
+		"message": message,
+		"button_text": button_text if not button_text.is_empty() else "OK",
+		"style": style,
+		"image": image_name,
+		"blocking": blocking,
+		"duration_ms": duration_ms,
+	}
+	if blocking:
+		_current_step += 1
+		if _target_step >= 0 and _current_step < _target_step:
+			return true
+		if _target_step >= 0 and _current_step >= _target_step:
+			_target_step = -1
+		_waiting_for_popup = true
+		popup_shown.emit(data)
+		await _popup_dismissed
+		return run_id == _run_id
+	else:
+		if is_skipping():
+			return true
+		popup_shown.emit(data)
+		return true
 
 
 func set_dialog_position(run_id: int, x: float, y: float, duration_ms: int = 0, easing: String = "EASE_IN_OUT_CUBIC") -> void:
@@ -393,6 +550,8 @@ func _build_save_dict(step_override: int = -1) -> Dictionary:
 		"current_music": _intended_music,
 		"visible_characters": chars_serialized,
 		"active_shaders": active_shaders.duplicate(true),
+		"visible_images": visible_images.duplicate(true),
+		"active_video": active_video.duplicate(true) if bool(active_video.get("loop", false)) or not bool(active_video.get("wait_until_finished", true)) else {},
 		"window_size": {"w": win_size.x, "h": win_size.y},
 		"window_position": {"x": win_pos.x, "y": win_pos.y},
 		"window_title": WindowController.get_title(),
@@ -507,6 +666,19 @@ func _restore_from_save_dict(data: Dictionary) -> void:
 				0,
 				"LINEAR"
 			)
+
+	var saved_images: Dictionary = data.get("visible_images", {})
+	for img_id in saved_images.keys():
+		var im_d = saved_images[img_id]
+		if im_d is Dictionary:
+			var copy_d: Dictionary = (im_d as Dictionary).duplicate(true)
+			visible_images[String(img_id)] = copy_d
+			image_shown.emit(String(img_id), copy_d, 0)
+
+	var saved_video = data.get("active_video", {})
+	if saved_video is Dictionary and not (saved_video as Dictionary).is_empty() and not String((saved_video as Dictionary).get("video", "")).is_empty():
+		active_video = (saved_video as Dictionary).duplicate(true)
+		video_started.emit(active_video)
 
 	var dlg: Dictionary = data.get("dialog_position", {})
 	if dlg.has("x") and dlg.has("y"):

@@ -12,11 +12,13 @@ const ASSET_SUBDIRS := [
 	"res://assets/characters",
 	"res://assets/audio",
 	"res://assets/images",
+	"res://assets/videos",
 	"res://assets/shaders",
 ]
 const ALLOWED_ASSET_EXTS := [
 	"png", "jpg", "jpeg", "webp",
 	"wav", "ogg", "mp3",
+	"ogv",
 	"ttf", "otf", "woff2",
 	"gdshader",
 	"txt", "json", "tres",
@@ -63,6 +65,7 @@ static func export_game(project: Dictionary, options: Dictionary) -> Dictionary:
 	if game_title.is_empty():
 		game_title = "Vin Game"
 	var subtitle := String(options.get("subtitle", "")).strip_edges()
+	var report_url := String(options.get("report_url", "")).strip_edges()
 	var exe_base := sanitize_exe_name(String(options.get("exe_name", game_title)))
 	var out_dir := String(options.get("output_dir", ProjectSettings.globalize_path("res://builds").path_join(exe_base))).strip_edges()
 	var include_assets := bool(options.get("include_assets", true))
@@ -86,6 +89,7 @@ static func export_game(project: Dictionary, options: Dictionary) -> Dictionary:
 	var manifest := {
 		"title": game_title,
 		"subtitle": subtitle,
+		"report_url": report_url,
 		"timeline": "res://timelines/story.vntl.json",
 		"exported_at": Time.get_datetime_string_from_system(false, true),
 		"format_version": 1,

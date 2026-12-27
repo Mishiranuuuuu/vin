@@ -27,3 +27,6 @@ Desktop.ini
 *.log
 *.tmp
 *.bak
+
+# Unrelated
+TO-DO.md

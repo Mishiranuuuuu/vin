@@ -38,11 +38,15 @@ func _run_all_async() -> void:
 	_test_bundled_assets_and_demo()
 	_test_scene_graph_analysis()
 	_test_shader_system()
+	_test_editor_scene_carryover()
+	_test_popup_image_and_video_evaluator()
 	await _test_wait_ms_immediate_cancel()
 	await _test_stretched_dialogue_executes_once()
 	await _test_delayed_clip_cancelled_on_scene_jump()
 	await _test_non_blocking_timeline_clock()
 	await _test_replay_save_and_load()
+	await _test_popup_and_media_runtime()
+	await _test_crash_handler()
 
 	print("=== Result: %d passed, %d failed ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -465,3 +469,214 @@ func _test_replay_save_and_load() -> void:
 	vn.choices_presented.disconnect(on_ch)
 	vn.stop_active_session()
 	save_mgr.delete_slot(9)
+
+
+func _test_editor_scene_carryover() -> void:
+	print("\n[11] Editor Preview Cross-Scene State Carryover (BG, Characters, BGM, Shaders, Images)")
+	var def_dlg := Vector2(30, 515)
+	var demo := TimelineData.load_from_file("res://timelines/sakura_demo.vntl.json")
+	var entry := TimelineEvaluator.compute_scene_entry_state(demo, "character_demo", def_dlg, true)
+	_expect(String(entry.get("background", "")) == "council", "Bundled demo carries BG 'council' from intro into character_demo")
+	_expect(String(entry.get("bgm", "")) == "Beautiful Day", "Bundled demo carries BGM 'Beautiful Day' from intro into character_demo")
+	_expect((entry.get("characters", {}) as Dictionary).has("Sakura"), "Bundled demo carries Sakura sprite from intro into character_demo")
+
+	var eval_ch0 := TimelineEvaluator.evaluate_state_at(demo["sequences"]["character_demo"], 0, def_dlg, true, entry)
+	_expect(String(eval_ch0.get("background", "")) == "council", "character_demo beat 0 renders carried BG 'council'")
+	_expect(String(eval_ch0.get("bgm", "")) == "Beautiful Day", "character_demo beat 0 keeps carried BGM 'Beautiful Day'")
+
+	# Multi-hop synthetic project: scene_a -> scene_b -> scene_c
+	var proj := {
+		"title": "CarryTest",
+		"version": 1,
+		"start_sequence": "scene_a",
+		"sequences": {
+			"scene_a": {
+				"tracks": TimelineData.create_default_tracks(),
+				"clips": [
+					{"id": "a0", "track": "bg", "beat": 0, "span": 1, "kind": "scene", "params": {"background": "council"}},
+					{"id": "a1", "track": "audio", "beat": 0, "span": 1, "kind": "play_music", "params": {"track": "Enjoy", "loop": true}},
+					{"id": "a2", "track": "char_sakura", "beat": 0, "span": 1, "kind": "show_char", "params": {"character": "Sakura", "image": "demo_girl_happy", "x": 120.0, "y": 50.0, "scale": 0.85}},
+					{"id": "a3", "track": "bg", "beat": 0, "span": 1, "kind": "show_image", "params": {"id": "cg_1", "image": "Windows10", "fit": "center"}},
+					{"id": "a4", "track": "dialogue", "beat": 1, "span": 1, "kind": "jump", "params": {"target": "scene_b"}},
+				],
+			},
+			"scene_b": {
+				"tracks": TimelineData.create_default_tracks(),
+				"clips": [
+					{"id": "b0", "track": "dialogue", "beat": 0, "span": 1, "kind": "choice", "params": {"options": [{"label": "Next", "target": "scene_c"}]}},
+				],
+			},
+			"scene_c": {
+				"tracks": TimelineData.create_default_tracks(),
+				"clips": [
+					{"id": "c0", "track": "dialogue", "beat": 0, "span": 1, "kind": "say", "params": {"speaker": "Sakura", "text": "Still here!"}},
+				],
+			},
+		},
+	}
+	var entry_c := TimelineEvaluator.compute_scene_entry_state(proj, "scene_c", def_dlg, true)
+	var eval_c := TimelineEvaluator.evaluate_state_at(proj["sequences"]["scene_c"], 0, def_dlg, true, entry_c)
+	_expect(String(eval_c["background"]) == "council", "Multi-hop carryover preserves BG into scene_c")
+	_expect(String(eval_c["bgm"]) == "Enjoy", "Multi-hop carryover preserves BGM into scene_c")
+	_expect((eval_c["characters"] as Dictionary).has("Sakura") and String(eval_c["characters"]["Sakura"]["image"]) == "demo_girl_happy", "Multi-hop carryover preserves character sprite into scene_c")
+	_expect((eval_c["images"] as Dictionary).has("cg_1"), "Multi-hop carryover preserves overlay image into scene_c")
+
+
+func _test_popup_image_and_video_evaluator() -> void:
+	print("\n[12] Popup, Show/Hide Image, and Play/Stop Video Evaluator Rules")
+	var def_dlg := Vector2(30, 515)
+	var seq := {
+		"tracks": TimelineData.create_default_tracks(),
+		"clips": [
+			{"id": "im0", "track": "bg", "beat": 0, "span": 3, "kind": "show_image", "params": {"id": "cg_1", "image": "Windows10", "fit": "center"}},
+			{"id": "pop1", "track": "dialogue", "beat": 1, "span": 1, "kind": "popup", "params": {"title": "Alert", "message": "Hello!", "button_text": "Got it", "style": "warning", "blocking": true}},
+			{"id": "vid1", "track": "bg", "beat": 1, "span": 2, "kind": "play_video", "params": {"video": "intro_cutscene", "loop": true, "wait_until_finished": false}},
+		],
+	}
+	_expect(TimelineEvaluator.get_max_executable_seq(seq["clips"]) == 3, "Stretched show_image (0, span 3) reaches auto-cleanup seq 3")
+
+	var st1 := TimelineEvaluator.evaluate_state_at(seq, 1, def_dlg, true)
+	_expect((st1["images"] as Dictionary).has("cg_1"), "Overlay image active at beat 1")
+	_expect(String((st1["popup"] as Dictionary).get("title", "")) == "Alert", "Popup active at beat 1")
+	_expect(String((st1["video"] as Dictionary).get("video", "")) == "intro_cutscene", "Looping video active at beat 1")
+
+	var st3 := TimelineEvaluator.evaluate_state_at(seq, 3, def_dlg, true)
+	_expect(not (st3["images"] as Dictionary).has("cg_1"), "Stretched show_image auto-hides at beat 3")
+	_expect((st3["video"] as Dictionary).is_empty(), "Stretched play_video auto-stops at beat 3")
+	_expect((st3["popup"] as Dictionary).is_empty(), "Popup clears on subsequent beats")
+
+
+func _test_popup_and_media_runtime() -> void:
+	print("\n[13] Runtime Popup, Overlay Image & Video Flow + Save Persistence")
+	var vn = root.get_node("VNEngine")
+	var save_mgr = root.get_node("SaveManager")
+	var proj := {
+		"title": "MediaPopupTest",
+		"version": 1,
+		"start_sequence": "intro",
+		"sequences": {
+			"intro": {
+				"tracks": TimelineData.create_default_tracks(),
+				"clips": [
+					{"id": "m0", "track": "bg", "beat": 0, "span": 1, "kind": "show_image", "params": {"id": "cg_1", "image": "Windows10", "fit": "fullscreen"}},
+					{"id": "m1", "track": "dialogue", "beat": 0, "span": 1, "kind": "popup", "params": {"title": "Item Found", "message": "Key", "button_text": "OK", "style": "success", "blocking": true}},
+					{"id": "m2", "track": "dialogue", "beat": 1, "span": 1, "kind": "say", "params": {"speaker": "Sakura", "text": "After popup!"}},
+				],
+			},
+		},
+	}
+
+	var seen := {"popup_title": "", "after_text": ""}
+	var on_pop := func(d: Dictionary):
+		seen["popup_title"] = String(d.get("title", ""))
+		process_frame.connect(func(): vn.dismiss_popup(), CONNECT_ONE_SHOT)
+	var on_dlg := func(_sp: String, txt: String):
+		seen["after_text"] = txt
+	vn.popup_shown.connect(on_pop)
+	vn.dialogue_shown.connect(on_dlg)
+
+	vn.register_story(func(): return _runner_cls.new(proj, "intro"))
+	vn.start_new_game()
+
+	for _i in range(40):
+		await process_frame
+		if seen["after_text"] == "After popup!":
+			break
+
+	_expect(seen["popup_title"] == "Item Found", "Blocking in-game popup displayed and resumed on dismiss")
+	_expect(seen["after_text"] == "After popup!", "Dialogue after popup ran cleanly")
+	_expect((vn.visible_images as Dictionary).has("cg_1"), "Overlay image 'cg_1' tracked in VNEngine.visible_images")
+
+	# Save and reload: overlay image should persist and replay should skip the already-seen popup!
+	seen["popup_title"] = ""
+	seen["after_text"] = ""
+	_expect(vn.save_to_slot(8), "Saved state with active overlay image to slot 8")
+	_expect(vn.load_from_slot(8), "Loaded slot 8")
+	for _i in range(40):
+		await process_frame
+		if seen["after_text"] == "After popup!":
+			break
+	_expect(seen["popup_title"] == "", "Replay load skipped already-dismissed blocking popup")
+	_expect((vn.visible_images as Dictionary).has("cg_1"), "Overlay image 'cg_1' restored from save slot")
+	_expect(seen["after_text"] == "After popup!", "Replay load landed directly on dialogue after popup")
+
+	vn.popup_shown.disconnect(on_pop)
+	vn.dialogue_shown.disconnect(on_dlg)
+	vn.stop_active_session()
+	save_mgr.delete_slot(8)
+
+
+func _test_crash_handler() -> void:
+	print("\n[14] CrashHandler, Traceback Logs & In-Game Report Screen")
+	var ch = root.get_node("CrashHandler")
+	var prev_suppress: bool = bool(ch.suppress_in_game_screen)
+	ch.clear_entries()
+	ch.suppress_in_game_screen = false
+
+	var screen_hits := {"count": 0, "last_summary": ""}
+	var on_scr := func(e: Dictionary):
+		screen_hits["count"] = int(screen_hits["count"]) + 1
+		screen_hits["last_summary"] = String(e.get("summary", ""))
+	ch.crash_screen_requested.connect(on_scr)
+
+	var entry: Dictionary = ch.report_error("Missing dialogue hook", "stories/missing.gd:1", {"scene": "intro", "beat": 3})
+	_expect(ch.get_error_count() == 1, "CrashHandler recorded 1 error")
+	_expect(int(screen_hits["count"]) == 1 and screen_hits["last_summary"] == "Missing dialogue hook", "In-game crash screen signal emitted for error")
+
+	var formatted: String = ch.format_full_report(entry, "Happened after choice")
+	_expect(formatted.contains("I'm sorry, but an uncaught error occurred."), "Report uses Ren'Py-style header")
+	_expect(formatted.contains("Missing dialogue hook") and formatted.contains("intro @ beat 3"), "Report includes error summary and scene/beat context")
+	_expect(formatted.contains("Happened after choice"), "Report includes optional player note")
+	_expect(FileAccess.file_exists("user://logs/latest_error.txt"), "CrashHandler wrote user://logs/latest_error.txt")
+
+	# Ignoring identical signature suppresses repeat crash screen popups
+	ch.ignore_signature(String(entry["sig_key"]))
+	ch.report_error("Missing dialogue hook", "stories/missing.gd:1")
+	_expect(int(screen_hits["count"]) == 1, "Ignored error signature does not re-trigger in-game crash screen")
+
+	# Warnings log without triggering crash screen
+	ch.report_warning("Minor asset warning", "assets/test.png")
+	_expect(ch.get_warning_count() == 1 and int(screen_hits["count"]) == 1, "Warnings log without opening crash screen")
+
+	# Optional reporting without configured URL falls back gracefully to local log + message
+	var prev_url: String = String(ch.report_url)
+	ch.report_url = ""
+	var rep_res: Dictionary = ch.send_optional_report(entry, "Note", "")
+	_expect(not bool(rep_res["ok"]) and String(rep_res["mode"]) == "clipboard", "Unconfigured report_url falls back gracefully without crashing")
+	ch.report_url = prev_url
+
+	# Instantiate CrashScreen cleanly (loaded dynamically after autoload init)
+	var scr_cls := load("res://ui/crash_screen.gd") as GDScript
+	var scr_ui = scr_cls.new()
+	root.add_child(scr_ui)
+	scr_ui.show_error(entry)
+	_expect(scr_ui.visible, "CrashScreen instantiates and displays error cleanly")
+	scr_ui.queue_free()
+
+	# Verify broken call_script hook routes through CrashHandler automatically
+	var vn = root.get_node("VNEngine")
+	var broken_proj := {
+		"title": "HookErrTest",
+		"version": 1,
+		"start_sequence": "intro",
+		"sequences": {
+			"intro": {
+				"tracks": TimelineData.create_default_tracks(),
+				"clips": [
+					{"id": "h0", "track": "script", "beat": 0, "span": 1, "kind": "call_script", "params": {"script_path": "res://stories/does_not_exist.gd", "method": "boom", "arg": ""}},
+				],
+			},
+		},
+	}
+	var before_errs: int = ch.get_error_count()
+	vn.call("_cancel_active_run")
+	vn.call("_reset_visual_state")
+	vn.is_main_menu = false
+	var runner = _runner_cls.new(broken_proj, "intro")
+	runner._bind(vn, vn.get_run_id())
+	await runner.run()
+	_expect(ch.get_error_count() > before_errs, "Broken call_script hook reported automatically to CrashHandler")
+
+	ch.crash_screen_requested.disconnect(on_scr)
+	ch.suppress_in_game_screen = prev_suppress
+	ch.clear_entries()

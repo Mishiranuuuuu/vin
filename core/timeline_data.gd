@@ -17,6 +17,7 @@ const CLIP_DEFAULTS := {
 	"say": {"track_type": "dialogue", "label": "Dialogue", "params": {"speaker": "Sakura", "text": "Hello!"}},
 	"narrator": {"track_type": "dialogue", "label": "Narrator", "params": {"text": "Narration text..."}},
 	"choice": {"track_type": "dialogue", "label": "Choice Menu", "params": {"options": [{"label": "Option A", "target": ""}, {"label": "Option B", "target": ""}]}},
+	"popup": {"track_type": "dialogue", "label": "In-Game Popup", "params": {"title": "Notice", "message": "This is an in-game popup!", "button_text": "OK", "style": "info", "image": "", "blocking": true, "duration_ms": 0}},
 	"jump": {"track_type": "dialogue", "label": "Jump Scene", "params": {"target": "intro"}},
 	"wait": {"track_type": "dialogue", "label": "Wait (ms)", "params": {"duration_ms": 500}},
 
@@ -28,6 +29,10 @@ const CLIP_DEFAULTS := {
 
 	# Background & UI track
 	"scene": {"track_type": "background", "label": "Background", "params": {"background": "council"}},
+	"show_image": {"track_type": "background", "label": "Show Image", "params": {"id": "cg_1", "image": "Windows10", "fit": "center", "x": 640.0, "y": 320.0, "scale": 0.75, "layer": "below_dialogue", "duration_ms": 300}},
+	"hide_image": {"track_type": "background", "label": "Hide Image", "params": {"id": "cg_1", "duration_ms": 300}},
+	"play_video": {"track_type": "background", "label": "Play Video", "params": {"video": "", "loop": false, "wait_until_finished": true, "allow_skip": true, "layer": "above_dialogue", "volume": 1.0, "fit": "contain"}},
+	"stop_video": {"track_type": "background", "label": "Stop Video", "params": {}},
 	"dialog_slide": {"track_type": "background", "label": "Dialog Slide", "params": {"x": 100.0, "y": 100.0, "duration_ms": 800, "easing": "EASE_OUT_CUBIC"}},
 	"dialog_reset": {"track_type": "background", "label": "Dialog Reset", "params": {}},
 
@@ -153,7 +158,8 @@ static func get_exit_ms(clip: Dictionary) -> int:
 
 
 const TIMED_ACTION_KINDS := [
-	"wait", "move_char", "scale_char", "dialog_slide",
+	"wait", "popup", "move_char", "scale_char", "dialog_slide",
+	"show_image", "hide_image",
 	"set_shader", "clear_shader",
 	"window_shake", "window_slide", "window_center", "resize_window",
 ]
@@ -212,7 +218,8 @@ static func set_duration_ms(clip: Dictionary, ms: int) -> void:
 	clip["duration_ms"] = clamped
 	var p: Dictionary = clip.get("params", {})
 	if p.has("duration_ms") or String(clip.get("kind", "")) in [
-		"wait", "move_char", "scale_char", "dialog_slide",
+		"wait", "popup", "move_char", "scale_char", "dialog_slide",
+		"show_image", "hide_image",
 		"set_shader", "clear_shader",
 		"window_shake", "window_slide", "window_center", "resize_window",
 	]:
@@ -233,6 +240,8 @@ static func get_clip_summary(clip: Dictionary) -> String:
 		"choice":
 			var opts: Array = p.get("options", [])
 			return "Choice (%d options)" % opts.size()
+		"popup":
+			return "Popup: %s" % String(p.get("title", "Notice"))
 		"jump":
 			return "Jump -> %s" % String(p.get("target", ""))
 		"wait":
@@ -247,6 +256,15 @@ static func get_clip_summary(clip: Dictionary) -> String:
 			return "Hide %s" % String(p.get("character", ""))
 		"scene":
 			return "BG: %s" % String(p.get("background", ""))
+		"show_image":
+			return "Img [%s]: %s" % [String(p.get("id", "cg_1")), String(p.get("image", ""))]
+		"hide_image":
+			return "Hide Img: %s" % String(p.get("id", "cg_1"))
+		"play_video":
+			var vname := String(p.get("video", ""))
+			return "Video: %s" % (vname if not vname.is_empty() else "(none)")
+		"stop_video":
+			return "Stop Video"
 		"dialog_slide":
 			return "Dialog -> (%d,%d)" % [int(p.get("x", 0)), int(p.get("y", 0))]
 		"dialog_reset":

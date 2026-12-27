@@ -73,12 +73,12 @@ Vin Studio stores projects as human-readable JSON files with the `.vntl.json` ex
 | `enter_ms` | `int` | `0` | Delay in milliseconds before the clip executes. Non-blocking clips with `enter_ms > 0` schedule asynchronously without stalling parallel cues. |
 | `duration_ms` | `int` | `0` | Animation, wait, or preview fade-in duration in milliseconds. Synced with `params.duration_ms` for timed actions. |
 | `exit_ms` | `int` | `0` | Post-clip hold / preview fade-out delay in milliseconds before advancing. |
-| `kind` | `String` | required | One of the 34 clip kinds listed below. |
+| `kind` | `String` | required | One of the 39 clip kinds listed below. |
 | `params` | `Dictionary` | `{}` | Clip-specific parameters. |
 
 ---
 
-## Clip Reference (All 34 Kinds)
+## Clip Reference (All 39 Kinds)
 
 ### Dialogue & Flow (`dialogue` track)
 
@@ -87,6 +87,7 @@ Vin Studio stores projects as human-readable JSON files with the `.vntl.json` ex
 | `say` | `speaker: String`, `text: String` | Displays character dialogue (BBCode supported) and waits for player advance. |
 | `narrator` | `text: String` | Displays narration without a speaker name tag and waits for advance. |
 | `choice` | `options: Array[{ label: String, target: String }]` | Shows choice buttons. Selecting an option jumps to its `target` sequence (or continues if `target` is empty). |
+| `popup` | `title`, `message` (BBCode), `button_text`, `style` (`"info"`, `"success"`, `"warning"`, `"error"`), `image`, `blocking: bool`, `duration_ms: int` | Displays a styled in-game modal popup (waits for button/Space/Enter when `blocking` is `true`) or auto-dismissing top toast when `blocking` is `false`. |
 | `jump` | `target: String` | Immediately transfers execution to the named sequence. |
 | `wait` | `duration_ms: int` (default `500`) | Pauses story execution for `duration_ms` milliseconds (skipped during save replay). |
 
@@ -101,11 +102,15 @@ Coordinates use the 1280×720 virtual stage space. Base character height is `500
 | `scale_char` | `character: String`, `scale: float`, `duration_ms: int`, `easing: String` | Tweens an active character's scale factor. |
 | `hide_char` | `character: String` | Removes the character sprite from the stage. |
 
-### Background & Stage UI (`background` track)
+### Background, Media & Stage UI (`background` track)
 
 | Kind | Parameters | Behavior |
 | --- | --- | --- |
 | `scene` | `background: String` | Sets the stage background by short asset name (or `res://` path). |
+| `show_image` | `id`, `image`, `fit` (`"center"`, `"fullscreen"`, `"custom"`), `x`, `y`, `scale`, `layer` (`"below_dialogue"`, `"above_dialogue"`), `duration_ms` | Displays an in-game CG or overlay image with fade-in. Stretch `span > 1` to auto-hide when the span ends. |
+| `hide_image` | `id` (slot ID or `"all"`), `duration_ms` | Fades out and removes the named overlay image (or all overlay images). |
+| `play_video` | `video` (`.ogv` name or path), `loop: bool`, `wait_until_finished: bool`, `allow_skip: bool`, `layer` (`"above_dialogue"`, `"below_dialogue"`), `volume` (`0.0`–`1.0`), `fit` (`"contain"`, `"cover"`) | Plays an Ogg Theora (`.ogv`) video cutscene or looping background video. Stretch `span > 1` to auto-stop at span end. |
+| `stop_video` | *(none)* | Stops and hides any currently playing video. |
 | `dialog_slide` | `x: float`, `y: float`, `duration_ms: int`, `easing: String` | Tweens the dialogue box to `(x, y)` on the 1280×720 stage. |
 | `dialog_reset` | *(none)* | Resets the dialogue box back to its default bottom position `(30, 515)` and size `(1220, 185)`. |
 
@@ -174,12 +179,12 @@ Audio names resolve automatically across `res://assets/audio/music`, `res://asse
 
 When multiple clips start on the same beat, `TimelineEvaluator` executes them in a fixed priority order rather than JSON array order:
 
-1. **Auto-cleanup** of stretched stateful clips whose span just ended on this beat (`create_sub_window`, `window_fullscreen`, `change_wallpaper`, `set_shader`).
+1. **Auto-cleanup** of stretched stateful clips whose span just ended on this beat (`create_sub_window`, `window_fullscreen`, `change_wallpaper`, `set_shader`, `show_image`, `play_video`).
 2. **Setup clips** starting on this beat, sorted by priority:
-   `set_var` → `scene` → `dialog_reset` → `dialog_slide` → `show_char` → `hide_char` → `clear_shader` → `set_shader` → `stop_music` → `play_music` → `play_sound` → `window_title` → `window_fullscreen` → `resize_window` → `window_slide` → `window_center` → `window_shake` → `create_sub_window` → `sub_window_move_char` → `sub_window_say` → `close_sub_window` → `fake_error` → `notify` → `open_web` → `change_wallpaper` → `restore_wallpaper` → `force_close_window` → `call_script`.
+   `set_var` → `scene` → `dialog_reset` → `dialog_slide` → `show_char` → `hide_char` → `hide_image` / `show_image` / `stop_video` → `clear_shader` → `set_shader` → `stop_music` → `play_music` → `play_sound` → `window_title` → `window_fullscreen` → `resize_window` → `window_slide` → `window_center` → `window_shake` → `create_sub_window` → `sub_window_move_char` → `sub_window_say` → `close_sub_window` → `fake_error` → `notify` → `open_web` → `change_wallpaper` → `restore_wallpaper` → `force_close_window` → `call_script` (plus non-blocking `popup` and non-blocking `play_video`).
 3. **Continuing spanning clips** (`start < beat < start + span`) enforce cutaway restores and holds.
 4. **Transform clips** starting on this beat (`move_char`, `scale_char`) trigger smooth tweens.
-5. **Blocking clips** starting on this beat: `wait` → `say` → `narrator` → `choice` → `jump`. If no blocking clip starts here, a continuing stretched `choice`, `say`, or `narrator` clip holds the beat.
+5. **Blocking clips** starting on this beat: `wait` → blocking `play_video` → blocking `popup` → `say` → `narrator` → `choice` → `jump`. If no blocking clip starts here, a continuing stretched `choice`, `say`, or `narrator` clip holds the beat.
 
 ---
 
@@ -194,6 +199,8 @@ Stretching a clip to `span > 1` unlocks NLE-style layering behavior shared betwe
   - `window_fullscreen` (`enabled: true`) automatically exits fullscreen.
   - `change_wallpaper` automatically restores the original desktop wallpaper.
   - `set_shader` automatically clears its target slot (using `exit_ms` as the fade-out duration), unless another active `set_shader` on the same slot covers that beat.
+  - `show_image` automatically fades out and hides its `id` slot (using `exit_ms`), unless another active `show_image` with the same `id` covers that beat.
+  - `play_video` automatically stops playback, unless another active `play_video` covers that beat.
 
 ---
 

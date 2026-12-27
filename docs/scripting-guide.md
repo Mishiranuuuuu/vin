@@ -105,13 +105,13 @@ await play_timeline("res://timelines/chapter_1.vntl.json", "boss_choice")
 
 Vin uses a **deterministic replay save/load system** (`VNEngine`):
 
-- Every `say()` / `narrator()` increments `_current_step`.
+- Every `say()` / `narrator()`, blocking `popup()`, and blocking `play_video()` increments `_current_step`.
 - Every `menu()` records the chosen option index in `_choice_history`.
-- When loading a save slot (or resuming after `force_close_window()`), `VNEngine` restores the saved visual/window state, creates a fresh story instance, and races through the script in **skip mode** (`is_skipping() == true`)—instantly returning from `say()`, `sleep()`, and replaying recorded `menu()` choices—until it reaches the saved step index.
+- When loading a save slot (or resuming after `force_close_window()`), `VNEngine` restores the saved visual/window/shader/image/video state, creates a fresh story instance, and races through the script in **skip mode** (`is_skipping() == true`)—instantly returning from `say()`, `sleep()`, blocking `popup()`, blocking `play_video()`, and replaying recorded `menu()` choices—until it reaches the saved step index.
 
 To keep custom GDScript stories and hooks safe across save/load and returning to the main menu:
 
-1. **Check cancellation after every `await`**: `say()`, `narrator()`, and `sleep()` return `false` if the run was aborted (for example, the player loaded another save or returned to the title screen). `menu()` returns `-1` when aborted. Return early when aborted:
+1. **Check cancellation after every `await`**: `say()`, `narrator()`, `sleep()`, `popup()`, and `play_video()` return `false` if the run was aborted (for example, the player loaded another save or returned to the title screen). `menu()` returns `-1` when aborted. Return early when aborted:
    ```gdscript
    if not await say("Sakura", "Hello!"):
        return
@@ -133,7 +133,9 @@ To keep custom GDScript stories and hooks safe across save/load and returning to
 | `await narrator(text)` | `bool` | Shows narration without a speaker name and waits for advance. |
 | `await menu(options: Array[String])` | `int` | Displays choice buttons and returns the 0-based selected index (`-1` if aborted). |
 | `await sleep(duration_ms: int)` | `bool` | Pauses for `duration_ms` ms (skips instantly during save replay). |
+| `await popup(title, message, button_text = "OK", style = "info", image_name = "", blocking = true, duration_ms = 0)` | `bool` | Displays an in-game modal alert (`blocking = true`) or auto-closing toast (`blocking = false`). |
 | `await play_timeline(path_or_dict, start_sequence = "")` | `void` | Runs a `.vntl.json` timeline path or project dictionary inline. |
+| `report_error(summary, detail = "")` | `void` | Reports a handled error to `CrashHandler` (logs traceback and opens the in-game Crash Screen when enabled). |
 
 ### Stage: Backgrounds, Characters & Dialogue Box
 
@@ -144,6 +146,10 @@ To keep custom GDScript stories and hooks safe across save/load and returning to
 | `move_char(char_name, x, y, duration_ms = 0, easing = "EASE_IN_OUT_CUBIC")` | Moves or tweens a visible character to `(x, y)`. |
 | `scale_char(char_name, factor, duration_ms = 0, easing = "EASE_IN_OUT_CUBIC")` | Scales or tweens a visible character. |
 | `hide_char(char_name)` | Removes a character from the stage. |
+| `show_image(id, image_name, fit = "center", x = 640.0, y = 320.0, scale_factor = 0.75, layer = "below_dialogue", duration_ms = 300)` | Displays an overlay CG/image on slot `id` (`fit`: `"center"`, `"fullscreen"`, `"custom"`). |
+| `hide_image(id = "all", duration_ms = 300)` | Fades out and hides overlay image `id` (or `"all"`). |
+| `await play_video(video_name, loop = false, wait_until_finished = true, allow_skip = true, layer = "above_dialogue", volume = 1.0, fit = "contain")` | Plays an `.ogv` video cutscene or looping background video. |
+| `stop_video()` | Stops and hides the active video player. |
 | `dialog_pos(x, y)` | Instantly moves the dialogue box to `(x, y)`. |
 | `dialog_slide(x, y, duration_ms, easing = "EASE_IN_OUT_CUBIC")` | Tweens the dialogue box to `(x, y)`. |
 | `dialog_reset()` | Resets the dialogue box to `(30, 515)` / `1220×185`. |

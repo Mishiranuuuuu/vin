@@ -25,6 +25,9 @@ func run() -> void:
 		current_seq_name = String(sequences.keys()[0])
 
 	while not current_seq_name.is_empty() and sequences.has(current_seq_name) and not is_aborted():
+		if _engine != null:
+			_engine.current_sequence_name = current_seq_name
+			_engine.current_beat_index = 0
 		var next_seq := await _run_sequence(sequences[current_seq_name])
 		current_seq_name = next_seq
 
@@ -49,14 +52,18 @@ func _run_sequence(seq: Dictionary) -> String:
 	var max_beat := TimelineEvaluator.get_max_executable_seq(clips)
 	var open_sub_windows: Dictionary = {} # id -> true
 	var stretched_shaders: Dictionary = {} # slot -> true
+	var stretched_images: Dictionary = {} # id -> true
+	var stretched_video_active := false
 	var stretched_fullscreen_active := false
 	var stretched_wallpaper_active := false
-	var executed_blocking_ids: Dictionary = {} # prevents stretched say/narrator/choice from re-executing!
+	var executed_blocking_ids: Dictionary = {} # prevents stretched say/narrator/choice/popup/video from re-executing!
 
 	for beat in range(max_beat + 1):
 		if is_aborted():
 			_seq_exec_id += 1
 			return ""
+		if _engine != null:
+			_engine.current_beat_index = beat
 
 		# 1. Auto-cleanup for stretched (span > 1) stateful meta clips that just ended at `beat`
 		var did_cleanup := false
@@ -93,6 +100,17 @@ func _run_sequence(seq: Dictionary) -> String:
 						clear_shader(stgt, schar, TimelineData.get_exit_ms(c))
 						stretched_shaders.erase(slot)
 						did_cleanup = true
+				"show_image":
+					var img_id := String(p.get("id", "cg_1"))
+					if stretched_images.has(img_id) and not TimelineEvaluator._has_later_clip(clips, "show_image", img_id, beat):
+						hide_image(img_id, TimelineData.get_exit_ms(c))
+						stretched_images.erase(img_id)
+						did_cleanup = true
+				"play_video":
+					if stretched_video_active and not TimelineEvaluator._has_later_kind(clips, "play_video", beat):
+						stop_video()
+						stretched_video_active = false
+						did_cleanup = true
 
 		# 2. Sort clips starting on `beat` in canonical priority order
 		var starting_here: Array = TimelineEvaluator.sort_clips_by_priority(starts_at.get(beat, []))
@@ -104,14 +122,19 @@ func _run_sequence(seq: Dictionary) -> String:
 		for c in starting_here:
 			var k := String(c.get("kind", ""))
 			starting_kinds[k] = true
-			if TimelineEvaluator.is_blocking(k):
+			var is_block := TimelineEvaluator.is_blocking(k)
+			if k == "popup" and not bool(c.get("params", {}).get("blocking", true)):
+				is_block = false
+			elif k == "play_video" and not bool(c.get("params", {}).get("wait_until_finished", true)):
+				is_block = false
+			if is_block:
 				blocking_clips.append(c)
 			elif k in ["move_char", "scale_char"]:
 				transform_clips.append(c)
 			else:
 				setup_clips.append(c)
 
-		# Track stateful stretched meta clips
+		# Track stateful stretched meta/shader/media clips
 		for c in setup_clips:
 			var k := String(c.get("kind", ""))
 			var p: Dictionary = c.get("params", {})
@@ -138,6 +161,22 @@ func _run_sequence(seq: Dictionary) -> String:
 					stretched_shaders.clear()
 				else:
 					stretched_shaders.erase(ShaderLibrary.target_slot_key(ctgt, String(p.get("character", ""))))
+			elif k == "show_image":
+				var img_id := String(p.get("id", "cg_1"))
+				if sp > 1:
+					stretched_images[img_id] = true
+				else:
+					stretched_images.erase(img_id)
+			elif k == "hide_image":
+				var hid := String(p.get("id", "cg_1"))
+				if hid == "all" or hid.is_empty():
+					stretched_images.clear()
+				else:
+					stretched_images.erase(hid)
+			elif k == "play_video":
+				stretched_video_active = sp > 1
+			elif k == "stop_video":
+				stretched_video_active = false
 
 		# 3. Execute non-transform setup clips starting on `beat`
 		for c in setup_clips:
@@ -201,6 +240,22 @@ func _run_sequence(seq: Dictionary) -> String:
 						var want_sh := String(p.get("shader", "glitch"))
 						if String(cur_sh.get("shader", "")) != want_sh:
 							set_shader(want_sh, stgt, schar, float(p.get("intensity", 0.65)), p.get("uniforms", {}), 0, "LINEAR")
+				"show_image":
+					var img_id := String(p.get("id", "cg_1"))
+					if not TimelineEvaluator._has_image_clip_for_id_at(starting_here, img_id):
+						var cur_im: Dictionary = _engine.visible_images.get(img_id, {})
+						var want_im := String(p.get("image", ""))
+						if String(cur_im.get("image", "")) != want_im:
+							show_image(
+								img_id,
+								want_im,
+								String(p.get("fit", "center")),
+								float(p.get("x", 640.0)),
+								float(p.get("y", 320.0)),
+								float(p.get("scale", 0.75)),
+								String(p.get("layer", "below_dialogue")),
+								0
+							)
 
 		# 4d. Audio cutaway-restore (AudioManager ignores if same track is already playing)
 		if not starting_kinds.has("play_music") and not starting_kinds.has("stop_music"):
@@ -264,7 +319,7 @@ func _run_sequence(seq: Dictionary) -> String:
 					return ""
 				var cid := String(c.get("id", ""))
 				var ck := String(c.get("kind", ""))
-				if ck in ["say", "narrator", "choice"]:
+				if ck in ["say", "narrator", "choice", "popup", "play_video"]:
 					if executed_blocking_ids.has(cid):
 						continue
 					executed_blocking_ids[cid] = true
@@ -354,6 +409,16 @@ func _execute_clip_now(kind: String, p: Dictionary, dur_ms: int) -> String:
 					var target := String(opts[picked].get("target", ""))
 					if not target.is_empty():
 						return target
+		"popup":
+			await popup(
+				String(p.get("title", "Notice")),
+				String(p.get("message", "")),
+				String(p.get("button_text", "OK")),
+				String(p.get("style", "info")),
+				String(p.get("image", "")),
+				bool(p.get("blocking", true)),
+				dur_ms
+			)
 		"jump":
 			return String(p.get("target", ""))
 		"wait":
@@ -384,6 +449,31 @@ func _execute_clip_now(kind: String, p: Dictionary, dur_ms: int) -> String:
 
 		"scene":
 			scene(String(p.get("background", "")))
+		"show_image":
+			show_image(
+				String(p.get("id", "cg_1")),
+				String(p.get("image", "")),
+				String(p.get("fit", "center")),
+				float(p.get("x", 640.0)),
+				float(p.get("y", 320.0)),
+				float(p.get("scale", 0.75)),
+				String(p.get("layer", "below_dialogue")),
+				dur_ms
+			)
+		"hide_image":
+			hide_image(String(p.get("id", "cg_1")), dur_ms)
+		"play_video":
+			await play_video(
+				String(p.get("video", "")),
+				bool(p.get("loop", false)),
+				bool(p.get("wait_until_finished", true)),
+				bool(p.get("allow_skip", true)),
+				String(p.get("layer", "above_dialogue")),
+				float(p.get("volume", 1.0)),
+				String(p.get("fit", "contain"))
+			)
+		"stop_video":
+			stop_video()
 		"dialog_slide":
 			dialog_slide(
 				float(p.get("x", 100.0)),
@@ -495,14 +585,15 @@ func _invoke_script_hook(script_path: String, method_name: String, arg: String) 
 	if script_path.is_empty() or method_name.is_empty():
 		return ""
 	if not ResourceLoader.exists(script_path):
-		push_warning("[TimelineRunner] Script hook not found: %s" % script_path)
+		report_error("Script hook file not found: %s" % script_path, "call_script -> %s.%s()" % [script_path, method_name])
 		return ""
 	var scr := load(script_path) as Script
 	if scr == null:
+		report_error("Failed to load script hook: %s" % script_path, "call_script -> %s.%s()" % [script_path, method_name])
 		return ""
 	var inst = scr.new()
 	if not inst.has_method(method_name):
-		push_warning("[TimelineRunner] Method '%s' not found on %s" % [method_name, script_path])
+		report_error("Method '%s()' not found in %s" % [method_name, script_path], "call_script -> %s.%s()" % [script_path, method_name])
 		return ""
 	var result = await inst.call(method_name, self, story_state, arg)
 	return String(result) if result is String else ""

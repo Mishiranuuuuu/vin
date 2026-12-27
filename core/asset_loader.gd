@@ -4,6 +4,7 @@ extends RefCounted
 ## Supports BOTH Godot-imported resources AND raw PNG/JPG/WEBP images packed via PCKPacker!
 
 const IMAGE_EXTS := [".png", ".jpg", ".jpeg", ".webp"]
+const VIDEO_EXTS := [".ogv", ".webm", ".mp4"]
 
 static var _raw_cache: Dictionary = {} # path -> ImageTexture
 
@@ -18,6 +19,44 @@ static func load_background(image_name: String) -> Texture2D:
 
 static func load_character(image_name: String) -> Texture2D:
 	return _load_texture(image_name, ["res://assets/characters", "res://assets/images"])
+
+
+static func load_image(image_name: String) -> Texture2D:
+	return _load_texture(image_name, ["res://assets/images", "res://assets/backgrounds", "res://assets/characters"])
+
+
+static func resolve_video_path(video_name: String) -> String:
+	if video_name.is_empty():
+		return ""
+	if video_name.begins_with("res://") or video_name.begins_with("user://"):
+		return video_name if (ResourceLoader.exists(video_name) or FileAccess.file_exists(video_name)) else ""
+	for dir_path: String in ["res://assets/videos", "res://assets"]:
+		var exact := "%s/%s" % [dir_path, video_name]
+		if ResourceLoader.exists(exact) or FileAccess.file_exists(exact):
+			return exact
+		for ext: String in VIDEO_EXTS:
+			var candidate := "%s/%s%s" % [dir_path, video_name, ext]
+			if ResourceLoader.exists(candidate) or FileAccess.file_exists(candidate):
+				return candidate
+	return ""
+
+
+static func load_video(video_name: String) -> VideoStream:
+	var path := resolve_video_path(video_name)
+	if path.is_empty():
+		push_warning("[AssetLoader] Video not found: %s" % video_name)
+		return null
+	if ResourceLoader.exists(path):
+		var res := load(path) as VideoStream
+		if res != null:
+			return res
+	# Native Ogg Theora fallback (works for raw .ogv packed via PCKPacker without Editor import)
+	if FileAccess.file_exists(path) and path.to_lower().ends_with(".ogv"):
+		var stream := VideoStreamTheora.new()
+		stream.file = path
+		return stream
+	push_warning("[AssetLoader] Unsupported video format (Godot natively supports .ogv Ogg Theora): %s" % path)
+	return null
 
 
 static func _load_texture(short_name: String, dirs: Array[String]) -> Texture2D:

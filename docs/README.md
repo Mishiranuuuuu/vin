@@ -8,8 +8,10 @@ Welcome to the documentation for **Vin Studio**, a multi-track visual novel edit
 | --- | --- |
 | [Vin Studio User Guide](studio-guide.md) | Learn the editor workspace, asset importing, timeline editing, direct stage manipulation, Auto-Preview, Play Mode, and shortcuts. |
 | [Scene Flow Guide](scene-flow.md) | Visualize and connect branching scenes in the interactive node graph, run reachability checks, and fix broken targets. |
+| [In-Game Popups, Images & Video Guide](media-and-popups.md) | Display styled modal alerts and toasts (`popup`), multi-slot overlay images/CGs (`show_image`), and `.ogv` cutscenes or looping videos (`play_video`). |
 | [Shaders & Post-FX Guide](shaders.md) | Use the 9 built-in shader presets or author custom `.gdshader` effects for the screen, background, or individual characters. |
-| [Timeline Format & Clip Reference](timeline-reference.md) | Complete specification for `.vntl.json` files, all 34 clip kinds, execution order, span/cutaway rules, BBCode kinetic text, and easing curves. |
+| [Crash Handler & Error Reporting Guide](crash-handler.md) | Automatic Godot error logging, Ren'Py-style in-game crash screen, `user://logs/` tracebacks, and opt-in bug reporting. |
+| [Timeline Format & Clip Reference](timeline-reference.md) | Complete specification for `.vntl.json` files, all 39 clip kinds, execution order, span/cutaway rules, BBCode kinetic text, and easing curves. |
 | [GDScript Scripting Guide](scripting-guide.md) | Add custom GDScript hooks to timelines, read/write story state, or author full code-first stories extending `VNScript`. |
 | [Exporting Standalone Games](exporting.md) | Build the `VinPlayer.exe` runtime template and package projects into standalone `.exe` + `game.pck` distributions. |
 | [Architecture Overview](architecture.md) | Understand the autoload singletons, boot router, shared `TimelineEvaluator` engine, replay-based save/load, and multi-window system. |

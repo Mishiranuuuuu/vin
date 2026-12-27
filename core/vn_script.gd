@@ -43,6 +43,10 @@ func sleep(duration_ms: int) -> bool:
 	return await _engine.wait_ms(_run_id, duration_ms)
 
 
+func popup(title: String, message: String, button_text: String = "OK", style: String = "info", image_name: String = "", blocking: bool = true, duration_ms: int = 0) -> bool:
+	return await _engine.show_popup(_run_id, title, message, button_text, style, image_name, blocking, duration_ms)
+
+
 # --- Stage: Backgrounds & Characters ---
 
 func scene(background_name: String) -> void:
@@ -63,6 +67,24 @@ func scale_char(char_name: String, factor: float, duration_ms: int = 0, easing: 
 
 func hide_char(char_name: String) -> void:
 	_engine.hide_character(_run_id, char_name)
+
+
+# --- Overlay Images & Video ---
+
+func show_image(id: String, image_name: String, fit: String = "center", x: float = 640.0, y: float = 320.0, scale_factor: float = 0.75, layer: String = "below_dialogue", duration_ms: int = 300) -> void:
+	_engine.show_image(_run_id, id, image_name, fit, x, y, scale_factor, layer, duration_ms)
+
+
+func hide_image(id: String = "all", duration_ms: int = 300) -> void:
+	_engine.hide_image(_run_id, id, duration_ms)
+
+
+func play_video(video_name: String, loop: bool = false, wait_until_finished: bool = true, allow_skip: bool = true, layer: String = "above_dialogue", volume: float = 1.0, fit: String = "contain") -> bool:
+	return await _engine.play_video(_run_id, video_name, loop, wait_until_finished, allow_skip, layer, volume, fit)
+
+
+func stop_video() -> void:
+	_engine.stop_video(_run_id)
 
 
 # --- Shaders & Post-FX ---
@@ -256,3 +278,11 @@ func play_timeline(path_or_project: Variant, start_sequence: String = "") -> voi
 	var runner := TimelineRunner.new(data, start_sequence)
 	runner._bind(_engine, _run_id)
 	await runner.run()
+
+
+func report_error(summary: String, detail: String = "") -> void:
+	var ch := _engine.get_node_or_null("/root/CrashHandler") if (_engine != null and is_instance_valid(_engine)) else null
+	if ch != null:
+		ch.call("report_error", summary, detail)
+	else:
+		push_error("[VNScript] %s (%s)" % [summary, detail])
