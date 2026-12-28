@@ -43,7 +43,10 @@ func _run_sequence(seq: Dictionary) -> String:
 
 	# Group starting clips by sequence index and compute full executable range (including spans + cleanups)
 	var starts_at: Dictionary = {}
-	for clip in clips:
+	var clip_indices: Dictionary = {} # clip Dictionary -> unique index in `clips`
+	for clip_idx in range(clips.size()):
+		var clip: Dictionary = clips[clip_idx]
+		clip_indices[clip] = clip_idx
 		var b := int(clip.get("beat", 0))
 		if not starts_at.has(b):
 			starts_at[b] = []
@@ -56,7 +59,9 @@ func _run_sequence(seq: Dictionary) -> String:
 	var stretched_video_active := false
 	var stretched_fullscreen_active := false
 	var stretched_wallpaper_active := false
-	var executed_blocking_ids: Dictionary = {} # prevents stretched say/narrator/choice/popup/video from re-executing!
+	var current_fullscreen := false
+	var current_wallpaper := ""
+	var executed_blocking_indices: Dictionary = {} # prevents stretched say/narrator/choice/popup/video from re-executing (immune to duplicate clip IDs)
 
 	for beat in range(max_beat + 1):
 		if is_aborted():
@@ -83,14 +88,16 @@ func _run_sequence(seq: Dictionary) -> String:
 						open_sub_windows.erase(sid)
 						did_cleanup = true
 				"window_fullscreen":
-					if bool(p.get("enabled", false)) and stretched_fullscreen_active:
+					if bool(p.get("enabled", false)) and stretched_fullscreen_active and not TimelineEvaluator._has_active_fullscreen_at(clips, beat):
 						window_fullscreen(false)
 						stretched_fullscreen_active = false
+						current_fullscreen = false
 						did_cleanup = true
 				"change_wallpaper":
-					if stretched_wallpaper_active:
+					if stretched_wallpaper_active and not TimelineEvaluator._has_active_wallpaper_at(clips, beat):
 						restore_wallpaper()
 						stretched_wallpaper_active = false
+						current_wallpaper = ""
 						did_cleanup = true
 				"set_shader":
 					var stgt := String(p.get("target", "screen"))
@@ -122,12 +129,7 @@ func _run_sequence(seq: Dictionary) -> String:
 		for c in starting_here:
 			var k := String(c.get("kind", ""))
 			starting_kinds[k] = true
-			var is_block := TimelineEvaluator.is_blocking(k)
-			if k == "popup" and not bool(c.get("params", {}).get("blocking", true)):
-				is_block = false
-			elif k == "play_video" and not bool(c.get("params", {}).get("wait_until_finished", true)):
-				is_block = false
-			if is_block:
+			if TimelineEvaluator.is_clip_blocking(c):
 				blocking_clips.append(c)
 			elif k in ["move_char", "scale_char"]:
 				transform_clips.append(c)
@@ -144,10 +146,14 @@ func _run_sequence(seq: Dictionary) -> String:
 			elif k == "close_sub_window":
 				open_sub_windows.erase(String(p.get("id", "clone_win")))
 			elif k == "window_fullscreen":
-				stretched_fullscreen_active = bool(p.get("enabled", false)) and sp > 1
+				var fs_on := bool(p.get("enabled", false))
+				current_fullscreen = fs_on
+				stretched_fullscreen_active = fs_on and sp > 1
 			elif k == "change_wallpaper":
+				current_wallpaper = String(p.get("image", ""))
 				stretched_wallpaper_active = sp > 1
 			elif k == "restore_wallpaper":
+				current_wallpaper = ""
 				stretched_wallpaper_active = false
 			elif k == "set_shader":
 				var slot := ShaderLibrary.target_slot_key(String(p.get("target", "screen")), String(p.get("character", "")))
@@ -294,6 +300,28 @@ func _run_sequence(seq: Dictionary) -> String:
 			if not top_shake.is_empty():
 				var sp: Dictionary = top_shake.get("params", {})
 				window_shake(int(sp.get("intensity", 14)), TimelineData.get_duration_ms(top_shake))
+		if not starting_kinds.has("window_fullscreen"):
+			var top_fs := TimelineEvaluator._latest_of_kind(continuing, "window_fullscreen")
+			if not top_fs.is_empty():
+				var want_fs := bool(top_fs.get("params", {}).get("enabled", false))
+				stretched_fullscreen_active = want_fs
+				if want_fs != current_fullscreen:
+					window_fullscreen(want_fs)
+					current_fullscreen = want_fs
+		if not starting_kinds.has("change_wallpaper") and not starting_kinds.has("restore_wallpaper"):
+			var top_wp := TimelineEvaluator._latest_of_kinds(continuing, ["change_wallpaper", "restore_wallpaper"])
+			if not top_wp.is_empty():
+				if String(top_wp.get("kind", "")) == "restore_wallpaper":
+					stretched_wallpaper_active = false
+					if not current_wallpaper.is_empty():
+						restore_wallpaper()
+						current_wallpaper = ""
+				else:
+					var want_wp := String(top_wp.get("params", {}).get("image", ""))
+					stretched_wallpaper_active = true
+					if want_wp != current_wallpaper:
+						change_wallpaper(want_wp)
+						current_wallpaper = want_wp
 
 		# 4f. Spanning variable holds
 		for c in continuing:
@@ -317,25 +345,21 @@ func _run_sequence(seq: Dictionary) -> String:
 				if is_aborted():
 					_seq_exec_id += 1
 					return ""
-				var cid := String(c.get("id", ""))
+				var cidx := int(clip_indices.get(c, -1))
 				var ck := String(c.get("kind", ""))
 				if ck in ["say", "narrator", "choice", "popup", "play_video"]:
-					if executed_blocking_ids.has(cid):
+					if executed_blocking_indices.has(cidx):
 						continue
-					executed_blocking_ids[cid] = true
+					executed_blocking_indices[cidx] = true
 				var jump_target := await _execute_clip(c, my_seq_id)
 				if not jump_target.is_empty():
 					_seq_exec_id += 1
 					return jump_target
 		else:
-			# Time-aligned non-blocking second: respect the 1-second timeline clock (plus any longer animation)
+			# Time-aligned non-blocking second: use the canonical beat-duration policy shared with StagePreview
 			# whenever more timeline beats remain after `beat` (skipped immediately during save replay!).
 			if beat < max_beat and not (did_cleanup and starting_here.is_empty() and continuing.is_empty()):
-				var beat_wait_ms := 1000
-				for c in starting_here:
-					var end_ms := TimelineData.get_enter_ms(c) + TimelineData.get_duration_ms(c) + TimelineData.get_exit_ms(c)
-					if end_ms > beat_wait_ms:
-						beat_wait_ms = end_ms
+				var beat_wait_ms := TimelineEvaluator.compute_non_blocking_beat_ms(starting_here)
 				if not await sleep(beat_wait_ms):
 					_seq_exec_id += 1
 					return ""

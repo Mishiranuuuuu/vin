@@ -88,7 +88,7 @@ func show_main_menu() -> void:
 	WindowController.close_all_sub_windows()
 	_reset_visual_state()
 	is_main_menu = true
-	WindowController.set_title(DEFAULT_TITLE)
+	WindowController.set_title(DEFAULT_TITLE, true)
 	AudioManager.play_music("Enjoy", true)
 	main_menu_toggled.emit(true)
 

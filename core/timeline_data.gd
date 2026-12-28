@@ -376,7 +376,11 @@ static func validate_and_normalize(data: Variant) -> Dictionary:
 
 	var ver := int(proj.get("version", CURRENT_SCHEMA_VERSION))
 	if ver > CURRENT_SCHEMA_VERSION:
-		warnings.append("Project schema version %d is newer than supported version %d." % [ver, CURRENT_SCHEMA_VERSION])
+		errors.append("Unsupported project schema version %d (maximum supported version is %d)." % [ver, CURRENT_SCHEMA_VERSION])
+		return {"ok": false, "project": {}, "errors": errors, "warnings": warnings}
+	if ver < 1:
+		warnings.append("Invalid project schema version %d; normalized to %d." % [ver, CURRENT_SCHEMA_VERSION])
+		ver = CURRENT_SCHEMA_VERSION
 	proj["version"] = ver
 	if not proj.has("title") or String(proj["title"]).strip_edges().is_empty():
 		proj["title"] = "Untitled Visual Novel"
@@ -396,6 +400,7 @@ static func validate_and_normalize(data: Variant) -> Dictionary:
 			seq["clips"] = []
 
 		var valid_clips: Array = []
+		var seen_clip_ids: Dictionary = {}
 		for idx in range((seq["clips"] as Array).size()):
 			var raw_c = seq["clips"][idx]
 			if not (raw_c is Dictionary):
@@ -406,8 +411,22 @@ static func validate_and_normalize(data: Variant) -> Dictionary:
 			if kind.is_empty():
 				warnings.append("Skipped clip #%d without 'kind' in sequence '%s'." % [idx, String(seq_name)])
 				continue
-			if String(c.get("id", "")).is_empty():
-				c["id"] = generate_clip_id()
+			var cid := String(c.get("id", "")).strip_edges()
+			if cid.is_empty():
+				cid = generate_clip_id()
+				while seen_clip_ids.has(cid):
+					cid = generate_clip_id()
+				c["id"] = cid
+			elif seen_clip_ids.has(cid):
+				var repaired_id := generate_clip_id()
+				while seen_clip_ids.has(repaired_id):
+					repaired_id = generate_clip_id()
+				warnings.append("Duplicate clip ID '%s' in sequence '%s'; reassigned to '%s'." % [cid, String(seq_name), repaired_id])
+				c["id"] = repaired_id
+				cid = repaired_id
+			else:
+				c["id"] = cid
+			seen_clip_ids[cid] = true
 			c["beat"] = maxi(0, int(c.get("beat", 0)))
 			c["span"] = maxi(1, int(c.get("span", 1)))
 			c["enter_ms"] = maxi(0, int(c.get("enter_ms", 0)))

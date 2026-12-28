@@ -32,14 +32,19 @@ func _run_all_async() -> void:
 
 	_test_max_executable_seq_cleanup()
 	_test_evaluator_all_tracks()
+	_test_overlapping_wallpaper_and_fullscreen_evaluator()
 	_test_json_validation()
 	_test_project_history()
 	_test_meta_os_safeguards()
+	_test_window_controller_os_effects_guard()
+	_test_preview_runtime_pacing_parity()
 	_test_bundled_assets_and_demo()
 	_test_scene_graph_analysis()
 	_test_shader_system()
 	_test_editor_scene_carryover()
 	_test_popup_image_and_video_evaluator()
+	await _test_overlapping_wallpaper_and_fullscreen_runner()
+	await _test_duplicate_clip_ids_runner()
 	await _test_wait_ms_immediate_cancel()
 	await _test_stretched_dialogue_executes_once()
 	await _test_delayed_clip_cancelled_on_scene_jump()
@@ -110,6 +115,39 @@ func _test_json_validation() -> void:
 	var fixed_clips: Array = rp["sequences"]["chapter_1"]["clips"]
 	_expect(fixed_clips.size() == 1 and int(fixed_clips[0]["beat"]) == 0 and int(fixed_clips[0]["span"]) == 1, "Clamps negative beat/zero span and strips malformed clips")
 
+	# Newer/unknown schema versions must be rejected rather than silently accepted
+	var future_ver := TimelineData.validate_and_normalize({
+		"title": "Future",
+		"version": TimelineData.CURRENT_SCHEMA_VERSION + 1,
+		"start_sequence": "intro",
+		"sequences": {"intro": TimelineData.create_empty_sequence()},
+	})
+	_expect(not bool(future_ver["ok"]), "Rejects project with unsupported newer schema version")
+
+	# Duplicate clip IDs within a sequence must be detected, repaired, and warned
+	var dup_res := TimelineData.validate_and_normalize({
+		"title": "DupIDs",
+		"version": 1,
+		"start_sequence": "intro",
+		"sequences": {
+			"intro": {
+				"tracks": TimelineData.create_default_tracks(),
+				"clips": [
+					{"id": "shared_id", "beat": 0, "span": 1, "kind": "say", "params": {"speaker": "A", "text": "One"}},
+					{"id": "shared_id", "beat": 1, "span": 1, "kind": "say", "params": {"speaker": "A", "text": "Two"}},
+				],
+			},
+		},
+	})
+	_expect(bool(dup_res["ok"]), "Repairs project with duplicate clip IDs")
+	var dclips: Array = dup_res["project"]["sequences"]["intro"]["clips"]
+	_expect(String(dclips[0]["id"]) == "shared_id" and String(dclips[1]["id"]) != "shared_id" and not String(dclips[1]["id"]).is_empty(), "Assigns unique ID to duplicate clip")
+	var has_dup_warn := false
+	for w in dup_res.get("warnings", []):
+		if String(w).contains("Duplicate clip ID"):
+			has_dup_warn = true
+	_expect(has_dup_warn, "Emits clear warning when repairing duplicate clip ID")
+
 
 func _test_project_history() -> void:
 	print("\n[4] ProjectHistory Undo/Redo")
@@ -141,6 +179,28 @@ func _test_meta_os_safeguards() -> void:
 	_expect(String(meta.get("_saved_wallpaper_path")) == "C:/Fake/OriginalWallpaper.jpg", "Backup reloads cleanly after simulated restart")
 	meta.call("_clear_wallpaper_backup")
 	_expect(not meta.has_wallpaper_backup(), "Backup cleared cleanly after restore")
+
+	# Verify change_wallpaper aborts safely when original wallpaper cannot be retrieved
+	settings.allow_os_effects = true
+	var mock_src := """extends "res://core/meta_os.gd"
+var applied := false
+func is_windows() -> bool:
+	return true
+func get_wallpaper() -> String:
+	return ""
+func _load_wallpaper_backup() -> void:
+	pass
+func _apply_windows_wallpaper(_abs_path: String) -> bool:
+	applied = true
+	return true
+"""
+	var mock_scr := GDScript.new()
+	mock_scr.source_code = mock_src
+	mock_scr.reload()
+	var mock_meta = mock_scr.new()
+	var changed_without_backup: bool = mock_meta.change_wallpaper("res://assets/images/Windows10.png")
+	_expect(not changed_without_backup and not bool(mock_meta.get("applied")), "change_wallpaper aborts when original wallpaper backup cannot be retrieved")
+	mock_meta.free()
 
 	settings.allow_os_effects = prev_allow
 
@@ -680,3 +740,210 @@ func _test_crash_handler() -> void:
 	ch.crash_screen_requested.disconnect(on_scr)
 	ch.suppress_in_game_screen = prev_suppress
 	ch.clear_entries()
+
+
+func _test_overlapping_wallpaper_and_fullscreen_evaluator() -> void:
+	print("\n[2b] Overlapping wallpaper & fullscreen interval cleanup (TimelineEvaluator)")
+	var def_dlg := Vector2(30, 515)
+
+	# Overlapping extension: A (0..5) and B (2..7) -> A's cleanup at 5 must NOT clear B!
+	var ext_seq := {
+		"tracks": TimelineData.create_default_tracks(),
+		"clips": [
+			{"id": "wp_a", "track": "meta", "beat": 0, "span": 5, "kind": "change_wallpaper", "params": {"image": "wall_a.png"}},
+			{"id": "wp_b", "track": "meta", "beat": 2, "span": 5, "kind": "change_wallpaper", "params": {"image": "wall_b.png"}},
+			{"id": "fs_a", "track": "meta", "beat": 0, "span": 5, "kind": "window_fullscreen", "params": {"enabled": true}},
+			{"id": "fs_b", "track": "meta", "beat": 2, "span": 5, "kind": "window_fullscreen", "params": {"enabled": true}},
+		],
+	}
+	var st1 := TimelineEvaluator.evaluate_state_at(ext_seq, 1, def_dlg, true)
+	var st2 := TimelineEvaluator.evaluate_state_at(ext_seq, 2, def_dlg, true)
+	var st5 := TimelineEvaluator.evaluate_state_at(ext_seq, 5, def_dlg, true)
+	var st7 := TimelineEvaluator.evaluate_state_at(ext_seq, 7, def_dlg, true)
+	_expect(st1["wallpaper"] == "wall_a.png" and st2["wallpaper"] == "wall_b.png", "Wallpaper transitions A -> B on overlap start")
+	_expect(st5["wallpaper"] == "wall_b.png", "Wallpaper B stays active at beat 5 after Wallpaper A expires")
+	_expect(st7["wallpaper"] == "", "Wallpaper restores at beat 7 after Wallpaper B expires")
+	_expect(bool(st5["fullscreen"]) and not bool(st7["fullscreen"]), "Fullscreen stays ON at beat 5 and exits at beat 7")
+
+	# Cutaway override inside longer span: A (0..6) and shorter B (2..4) -> restores A at beat 4, clears at beat 6!
+	var cut_seq := {
+		"tracks": TimelineData.create_default_tracks(),
+		"clips": [
+			{"id": "wp_outer", "track": "meta", "beat": 0, "span": 6, "kind": "change_wallpaper", "params": {"image": "wall_outer.png"}},
+			{"id": "wp_inner", "track": "meta", "beat": 2, "span": 2, "kind": "change_wallpaper", "params": {"image": "wall_inner.png"}},
+			{"id": "fs_outer", "track": "meta", "beat": 0, "span": 6, "kind": "window_fullscreen", "params": {"enabled": true}},
+			{"id": "fs_inner", "track": "meta", "beat": 2, "span": 2, "kind": "window_fullscreen", "params": {"enabled": false}},
+		],
+	}
+	var c3 := TimelineEvaluator.evaluate_state_at(cut_seq, 3, def_dlg, true)
+	var c4 := TimelineEvaluator.evaluate_state_at(cut_seq, 4, def_dlg, true)
+	var c6 := TimelineEvaluator.evaluate_state_at(cut_seq, 6, def_dlg, true)
+	_expect(c3["wallpaper"] == "wall_inner.png" and c4["wallpaper"] == "wall_outer.png" and c6["wallpaper"] == "", "Shorter overlapping wallpaper restores outer wallpaper at beat 4 and clears at beat 6")
+	_expect(not bool(c3["fullscreen"]) and bool(c4["fullscreen"]) and not bool(c6["fullscreen"]), "Shorter fullscreen=false cutaway restores outer fullscreen at beat 4 and exits at beat 6")
+
+
+func _test_overlapping_wallpaper_and_fullscreen_runner() -> void:
+	print("\n[2c] Overlapping wallpaper & fullscreen cleanup (TimelineRunner live execution)")
+	var vn = root.get_node("VNEngine")
+	var spy_src := """extends "res://core/timeline_runner.gd"
+var log_events: Array[String] = []
+func sleep(_duration_ms: int) -> bool:
+	return not is_aborted()
+func change_wallpaper(image_path: String) -> bool:
+	log_events.append("wp:" + image_path)
+	return true
+func restore_wallpaper() -> bool:
+	log_events.append("wp:restore")
+	return true
+func window_fullscreen(enabled: bool) -> void:
+	log_events.append("fs:" + ("on" if enabled else "off"))
+"""
+	var spy_scr := GDScript.new()
+	spy_scr.source_code = spy_src
+	spy_scr.reload()
+
+	# 1. Overlapping extension: A (0, span 5) + B (2, span 5)
+	var ext_proj := {
+		"title": "OverlapExt",
+		"version": 1,
+		"start_sequence": "intro",
+		"sequences": {
+			"intro": {
+				"tracks": TimelineData.create_default_tracks(),
+				"clips": [
+					{"id": "wp_a", "track": "meta", "beat": 0, "span": 5, "kind": "change_wallpaper", "params": {"image": "A"}},
+					{"id": "wp_b", "track": "meta", "beat": 2, "span": 5, "kind": "change_wallpaper", "params": {"image": "B"}},
+					{"id": "fs_a", "track": "meta", "beat": 0, "span": 5, "kind": "window_fullscreen", "params": {"enabled": true}},
+					{"id": "fs_b", "track": "meta", "beat": 2, "span": 5, "kind": "window_fullscreen", "params": {"enabled": true}},
+				],
+			},
+		},
+	}
+	vn.call("_cancel_active_run")
+	vn.call("_reset_visual_state")
+	vn.is_main_menu = false
+	var spy1 = spy_scr.new(ext_proj, "intro")
+	spy1._bind(vn, vn.get_run_id())
+	await spy1.run()
+	var ev1: Array = spy1.get("log_events")
+	var wp_restores_1 := ev1.count("wp:restore")
+	var fs_offs_1 := ev1.count("fs:off")
+	_expect(wp_restores_1 == 1 and ev1.find("wp:B") < ev1.find("wp:restore"), "Runner restores overlapping wallpaper once after clip B ends (events=%s)" % [ev1])
+	_expect(fs_offs_1 == 1, "Runner exits overlapping fullscreen once after clip B ends (events=%s)" % [ev1])
+
+	# 2. Cutaway inside longer span: A (0, span 6) + B (2, span 2)
+	var cut_proj := {
+		"title": "OverlapCut",
+		"version": 1,
+		"start_sequence": "intro",
+		"sequences": {
+			"intro": {
+				"tracks": TimelineData.create_default_tracks(),
+				"clips": [
+					{"id": "wp_a", "track": "meta", "beat": 0, "span": 6, "kind": "change_wallpaper", "params": {"image": "A"}},
+					{"id": "wp_b", "track": "meta", "beat": 2, "span": 2, "kind": "change_wallpaper", "params": {"image": "B"}},
+				],
+			},
+		},
+	}
+	vn.call("_cancel_active_run")
+	var spy2 = spy_scr.new(cut_proj, "intro")
+	spy2._bind(vn, vn.get_run_id())
+	await spy2.run()
+	var ev2: Array = spy2.get("log_events")
+	_expect(ev2 == ["wp:A", "wp:B", "wp:A", "wp:restore"], "Runner restores outer wallpaper A at beat 4 and restores original at beat 6 (events=%s)" % [ev2])
+
+
+func _test_window_controller_os_effects_guard() -> void:
+	print("\n[5e] WindowController OS-effects kill switch enforcement")
+	var settings = root.get_node("SettingsManager")
+	var wc = root.get_node("WindowController")
+	var prev_allow: bool = settings.allow_os_effects
+	var prev_title: String = wc.get_title()
+
+	settings.allow_os_effects = false
+	_expect(not wc.set_title("Blocked Title"), "WindowController.set_title blocked when allow_os_effects = false")
+	_expect(wc.get_title() == prev_title, "Window title unchanged when blocked")
+	_expect(not wc.set_fullscreen(true), "WindowController.set_fullscreen blocked when allow_os_effects = false")
+	_expect(not wc.set_window_position(50, 50), "WindowController.set_window_position blocked when allow_os_effects = false")
+	_expect(not wc.set_window_size(800, 600), "WindowController.set_window_size blocked when allow_os_effects = false")
+	_expect(not wc.center_window(0), "WindowController.center_window blocked when allow_os_effects = false")
+	_expect(not wc.slide_window(50, 50, 100), "WindowController.slide_window blocked when allow_os_effects = false")
+	_expect(not wc.resize_window(800, 600, 100), "WindowController.resize_window blocked when allow_os_effects = false")
+	_expect(not wc.shake_window(10, 100), "WindowController.shake_window blocked when allow_os_effects = false")
+	_expect(not wc.create_sub_window("blocked_sub", "Blocked", 320, 200), "WindowController.create_sub_window blocked when allow_os_effects = false")
+	_expect(wc.set_title("Forced Engine Title", true), "WindowController.set_title(force=true) still allowed for engine/UI")
+
+	wc.set_title(prev_title, true)
+	settings.allow_os_effects = prev_allow
+
+
+func _test_preview_runtime_pacing_parity() -> void:
+	print("\n[5f] StagePreview and TimelineRunner canonical beat pacing parity")
+	var clips := [
+		{"id": "bg0", "track": "bg", "beat": 0, "span": 1, "kind": "scene", "params": {"background": "council"}},
+		{"id": "mv1", "track": "char_sakura", "beat": 1, "span": 1, "enter_ms": 200, "duration_ms": 1400, "exit_ms": 0, "kind": "move_char", "params": {"character": "Sakura", "x": 300.0, "y": 50.0, "duration_ms": 1400}},
+		{"id": "w2", "track": "dialogue", "beat": 2, "span": 1, "duration_ms": 300, "kind": "wait", "params": {"duration_ms": 300}},
+		{"id": "s3", "track": "dialogue", "beat": 3, "span": 3, "kind": "say", "params": {"speaker": "Sakura", "text": "Stretched line"}},
+	]
+	var p0 := TimelineEvaluator.compute_beat_pacing(clips, 0)
+	var p1 := TimelineEvaluator.compute_beat_pacing(clips, 1)
+	var p2 := TimelineEvaluator.compute_beat_pacing(clips, 2)
+	var p4 := TimelineEvaluator.compute_beat_pacing(clips, 4)
+	_expect(String(p0["mode"]) == "clock" and int(p0["duration_ms"]) == 1000, "Non-blocking beat defaults to canonical 1000ms clock")
+	_expect(String(p1["mode"]) == "clock" and int(p1["duration_ms"]) == 1600, "Long animation extends canonical beat clock to 1600ms")
+	_expect(String(p2["mode"]) == "wait" and int(p2["duration_ms"]) == 300, "Wait clip resolves to exact 300ms duration")
+	_expect(String(p4["mode"]) == "clock" and int(p4["duration_ms"]) == 1000, "Continuing stretched dialogue beat advances on 1000ms clock")
+
+	# Verify StagePreview.play_live_beat matches the exact canonical timings!
+	var sp_cls := load("res://studio/stage_preview.gd") as GDScript
+	var sp = sp_cls.new()
+	root.add_child(sp)
+	var seq := {"tracks": TimelineData.create_default_tracks(), "clips": clips}
+	sp.play_live_beat(seq, 0, true, true)
+	_expect(is_equal_approx(float(sp.get("_preview_total_est_sec")), 1.0) and not bool(sp.get("_preview_use_auto_delay")), "StagePreview holds non-blocking beat for 1.0s (matches runtime)")
+	sp.play_live_beat(seq, 2, true, false)
+	_expect(is_equal_approx(float(sp.get("_preview_total_est_sec")), 0.3), "StagePreview holds wait(300ms) beat for 0.3s (matches runtime)")
+	sp.play_live_beat(seq, 3, true, false)
+	_expect(bool(sp.get("_preview_use_auto_delay")), "StagePreview enables auto_delay on starting dialogue beat")
+	sp.play_live_beat(seq, 4, true, false)
+	_expect(not bool(sp.get("_preview_use_auto_delay")) and is_equal_approx(float(sp.get("_preview_total_est_sec")), 1.0), "StagePreview advances continuing stretched dialogue beat on 1.0s clock (no double auto_delay)")
+	sp.stop_live_preview()
+	sp.queue_free()
+
+
+func _test_duplicate_clip_ids_runner() -> void:
+	print("\n[7b] TimelineRunner does not skip distinct clips sharing a duplicate ID")
+	var vn = root.get_node("VNEngine")
+	var seen_lines: Array[String] = []
+	var on_dlg := func(_sp: String, txt: String):
+		if txt.is_empty():
+			return
+		seen_lines.append(txt)
+		process_frame.connect(func(): vn.advance_dialogue(), CONNECT_ONE_SHOT)
+	vn.dialogue_shown.connect(on_dlg)
+
+	var raw_dup_proj := {
+		"title": "RawDupTest",
+		"version": 1,
+		"start_sequence": "intro",
+		"sequences": {
+			"intro": {
+				"tracks": TimelineData.create_default_tracks(),
+				"clips": [
+					{"id": "same_id", "track": "dialogue", "beat": 0, "span": 1, "kind": "say", "params": {"speaker": "Sakura", "text": "First"}},
+					{"id": "same_id", "track": "dialogue", "beat": 1, "span": 1, "kind": "say", "params": {"speaker": "Sakura", "text": "Second"}},
+				],
+			},
+		},
+	}
+	vn.call("_cancel_active_run")
+	vn.call("_reset_visual_state")
+	vn.is_main_menu = false
+	vn.set("_current_step", 0)
+	vn.set("_target_step", -1)
+	var runner = _runner_cls.new(raw_dup_proj, "intro")
+	runner._bind(vn, vn.get_run_id())
+	await runner.run()
+	vn.dialogue_shown.disconnect(on_dlg)
+	_expect(seen_lines == ["First", "Second"], "Both dialogue clips execute even with duplicate clip IDs (got %s)" % [seen_lines])

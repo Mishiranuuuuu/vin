@@ -35,20 +35,40 @@ func _get_usable_screen_rect() -> Rect2i:
 	return DisplayServer.screen_get_usable_rect(screen)
 
 
-func set_title(title: String) -> void:
+func is_os_effects_enabled() -> bool:
+	var sm := get_node_or_null("/root/SettingsManager")
+	if sm != null:
+		return bool(sm.get("allow_os_effects"))
+	return true
+
+
+func _allow_window_effect(action_name: String, force: bool) -> bool:
+	if force or is_os_effects_enabled():
+		return true
+	push_warning("[WindowController] %s suppressed (OS 4th-Wall Effects disabled in Settings)." % action_name)
+	return false
+
+
+func set_title(title: String, force: bool = false) -> bool:
+	if not _allow_window_effect("set_title", force):
+		return false
 	_get_main_window().title = title
+	return true
 
 
 func get_title() -> String:
 	return _get_main_window().title
 
 
-func set_fullscreen(enabled: bool) -> void:
+func set_fullscreen(enabled: bool, force: bool = false) -> bool:
+	if not _allow_window_effect("set_fullscreen", force):
+		return false
 	var win := _get_main_window()
 	if enabled:
 		win.mode = Window.MODE_FULLSCREEN
 	else:
 		win.mode = Window.MODE_WINDOWED
+	return true
 
 
 func is_fullscreen() -> bool:
@@ -56,50 +76,60 @@ func is_fullscreen() -> bool:
 	return m == Window.MODE_FULLSCREEN or m == Window.MODE_EXCLUSIVE_FULLSCREEN
 
 
-func set_window_position(x: int, y: int) -> void:
+func set_window_position(x: int, y: int, force: bool = false) -> bool:
+	if not _allow_window_effect("set_window_position", force):
+		return false
 	_kill_pos_tween()
 	if is_fullscreen():
-		set_fullscreen(false)
+		set_fullscreen(false, force)
 	_get_main_window().position = Vector2i(x, y)
+	return true
 
 
 func get_window_position() -> Vector2i:
 	return _get_main_window().position
 
 
-func set_window_size(width: int, height: int) -> void:
+func set_window_size(width: int, height: int, force: bool = false) -> bool:
+	if not _allow_window_effect("set_window_size", force):
+		return false
 	_kill_size_tween()
 	if is_fullscreen():
-		set_fullscreen(false)
+		set_fullscreen(false, force)
 	_get_main_window().size = Vector2i(width, height)
+	return true
 
 
 func get_window_size() -> Vector2i:
 	return _get_main_window().size
 
 
-func center_window(duration_ms: int = 0, easing: String = "EASE_IN_OUT_CUBIC") -> void:
+func center_window(duration_ms: int = 0, easing: String = "EASE_IN_OUT_CUBIC", force: bool = false) -> bool:
+	if not _allow_window_effect("center_window", force):
+		return false
 	if is_fullscreen():
-		return
+		return false
 	var win := _get_main_window()
 	var rect := _get_usable_screen_rect()
 	var target := rect.position + (rect.size - win.size) / 2
 	if duration_ms <= 0:
-		set_window_position(target.x, target.y)
+		return set_window_position(target.x, target.y, force)
 	else:
-		slide_window(target.x, target.y, duration_ms, easing)
+		return slide_window(target.x, target.y, duration_ms, easing, force)
 
 
-func slide_window(target_x: int, target_y: int, duration_ms: int, easing: String = "EASE_IN_OUT_CUBIC") -> void:
+func slide_window(target_x: int, target_y: int, duration_ms: int, easing: String = "EASE_IN_OUT_CUBIC", force: bool = false) -> bool:
+	if not _allow_window_effect("slide_window", force):
+		return false
 	if is_fullscreen():
-		set_fullscreen(false)
+		set_fullscreen(false, force)
 	_kill_pos_tween()
 	var win := _get_main_window()
 	var start := Vector2(win.position)
 	var target := Vector2(target_x, target_y)
 	if duration_ms <= 0:
 		win.position = Vector2i(target_x, target_y)
-		return
+		return true
 	_pos_tween = create_tween()
 	var method_tw := _pos_tween.tween_method(
 		func(p: Vector2): win.position = Vector2i(roundi(p.x), roundi(p.y)),
@@ -108,11 +138,14 @@ func slide_window(target_x: int, target_y: int, duration_ms: int, easing: String
 		float(duration_ms) / 1000.0
 	)
 	EasingHelper.apply_tween_easing(method_tw, easing)
+	return true
 
 
-func resize_window(target_w: int, target_h: int, duration_ms: int, easing: String = "EASE_IN_OUT_CUBIC", keep_centered: bool = false) -> void:
+func resize_window(target_w: int, target_h: int, duration_ms: int, easing: String = "EASE_IN_OUT_CUBIC", keep_centered: bool = false, force: bool = false) -> bool:
+	if not _allow_window_effect("resize_window", force):
+		return false
 	if is_fullscreen():
-		set_fullscreen(false)
+		set_fullscreen(false, force)
 	_kill_size_tween()
 	var win := _get_main_window()
 	var start := Vector2(win.size)
@@ -122,7 +155,7 @@ func resize_window(target_w: int, target_h: int, duration_ms: int, easing: Strin
 		win.size = Vector2i(target_w, target_h)
 		if keep_centered:
 			win.position = rect.position + (rect.size - win.size) / 2
-		return
+		return true
 	_size_tween = create_tween()
 	var method_tw := _size_tween.tween_method(
 		func(s: Vector2):
@@ -135,11 +168,14 @@ func resize_window(target_w: int, target_h: int, duration_ms: int, easing: Strin
 		float(duration_ms) / 1000.0
 	)
 	EasingHelper.apply_tween_easing(method_tw, easing)
+	return true
 
 
-func shake_window(intensity: int, duration_ms: int) -> void:
+func shake_window(intensity: int, duration_ms: int, force: bool = false) -> bool:
+	if not _allow_window_effect("shake_window", force):
+		return false
 	if is_fullscreen():
-		return
+		return false
 	if _shake_tween != null and _shake_tween.is_valid():
 		_shake_tween.kill()
 	var win := _get_main_window()
@@ -153,6 +189,7 @@ func shake_window(intensity: int, duration_ms: int) -> void:
 		_shake_tween.tween_callback(func(): win.position = origin + Vector2i(ox, oy))
 		_shake_tween.tween_interval(step_sec)
 	_shake_tween.tween_callback(func(): win.position = origin)
+	return true
 
 
 func _kill_pos_tween() -> void:
@@ -167,7 +204,9 @@ func _kill_size_tween() -> void:
 
 # --- Multi-Window (SubWindow) API ---
 
-func create_sub_window(id: String, title: String, width: int, height: int) -> void:
+func create_sub_window(id: String, title: String, width: int, height: int, force: bool = false) -> bool:
+	if not _allow_window_effect("create_sub_window", force):
+		return false
 	close_sub_window(id)
 	var sw: Window = SUB_WINDOW_SCENE.instantiate()
 	sw.title = title
@@ -176,6 +215,7 @@ func create_sub_window(id: String, title: String, width: int, height: int) -> vo
 	sw.close_requested.connect(func(): close_sub_window(id))
 	get_tree().root.add_child(sw)
 	_sub_windows[id] = sw
+	return true
 
 
 func close_sub_window(id: String) -> void:

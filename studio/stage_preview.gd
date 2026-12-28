@@ -71,6 +71,7 @@ var _preview_typing: bool = false
 var _preview_typing_progress: float = 0.0
 var _preview_auto_timer: float = 0.0
 var _preview_waiting_auto: bool = false
+var _preview_use_auto_delay: bool = false
 var _preview_waiting_choice: bool = false
 var _preview_active_seq_idx: int = 0
 var _preview_min_hold_sec: float = 0.0
@@ -135,7 +136,7 @@ func _process(delta: float) -> void:
 	# 3. Auto-read hold phase
 	elif _preview_waiting_auto and not _preview_waiting_choice:
 		_preview_auto_timer += delta
-		var delay := SettingsManager.auto_delay if _dialog_panel.visible else 0.0
+		var delay := SettingsManager.auto_delay if _preview_use_auto_delay else 0.0
 		if _preview_auto_timer >= delay and _preview_elapsed_sec >= _preview_min_hold_sec:
 			_preview_waiting_auto = false
 			if _preview_exit_sec > 0.001:
@@ -215,6 +216,7 @@ func stop_live_preview() -> void:
 	_is_live_preview = false
 	_preview_typing = false
 	_preview_waiting_auto = false
+	_preview_use_auto_delay = false
 	_preview_waiting_choice = false
 	_preview_dlg_pending_start = false
 	_preview_exiting = false
@@ -613,6 +615,7 @@ func play_live_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true, i
 	_preview_exit_fade_images.clear()
 	_preview_typing = false
 	_preview_waiting_auto = false
+	_preview_use_auto_delay = false
 	_preview_waiting_choice = false
 
 	# Snapshot pre-step character positions/scales and dialog position so tweens animate smoothly!
@@ -890,8 +893,13 @@ func play_live_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true, i
 		_hud_label.text = "Auto Preview paused at Choice — click an option to jump to its scene, or press Stop"
 		return
 
+	# Canonical beat pacing shared with TimelineRunner (single source of truth for beat advancement!)
+	var pacing := TimelineEvaluator.compute_beat_pacing(clips, target_beat)
+	var pacing_mode := String(pacing.get("mode", "clock"))
+	var canonical_beat_sec := float(int(pacing.get("duration_ms", TimelineEvaluator.DEFAULT_BEAT_DURATION_MS))) / 1000.0
+
 	# Dialogue Enter / Typewriter / Auto-Read timing + smooth playhead estimate
-	var has_new_dialogue := (not dialogue.is_empty()) and (is_first_step or dialogue != prev_dialogue)
+	var has_new_dialogue := (not dialogue.is_empty()) and (pacing_mode == "dialogue" or is_first_step or dialogue != prev_dialogue)
 	var total_chars := _dialogue_text.get_total_character_count()
 	var typing_sec := (float(total_chars) / SettingsManager.text_speed) if (has_new_dialogue and SettingsManager.text_speed > 0.0 and total_chars > 0) else 0.0
 	var dlg_enter_sec := float(dlg_enter_ms) / 1000.0
@@ -899,6 +907,7 @@ func play_live_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true, i
 	_preview_dlg_fade_sec = float(dlg_dur_ms) / 1000.0
 
 	if has_new_dialogue:
+		_preview_use_auto_delay = true
 		_preview_min_hold_sec = max_anim_sec
 		_preview_total_est_sec = maxf(dlg_enter_sec + typing_sec + SettingsManager.auto_delay, max_anim_sec) + _preview_exit_sec
 		if dlg_enter_sec > 0.001:
@@ -906,19 +915,22 @@ func play_live_beat(seq: Dictionary, target_beat: int, safe_meta: bool = true, i
 			_preview_dlg_pending_start = true
 		else:
 			_begin_preview_dialogue_display()
-	elif not dialogue.is_empty():
-		_dialogue_text.visible_characters = -1
-		_continue_hint.visible = true
-		_preview_auto_timer = 0.0
-		_preview_waiting_auto = true
-		_preview_min_hold_sec = maxf(max_anim_sec, 0.5)
-		_preview_total_est_sec = maxf(SettingsManager.auto_delay, _preview_min_hold_sec) + _preview_exit_sec
 	else:
-		_continue_hint.visible = false
+		_preview_use_auto_delay = false
+		if not dialogue.is_empty():
+			_dialogue_text.visible_characters = -1
+			_continue_hint.visible = true
+		else:
+			_continue_hint.visible = false
 		_preview_auto_timer = 0.0
 		_preview_waiting_auto = true
-		_preview_min_hold_sec = maxf(max_anim_sec, 0.45)
-		_preview_total_est_sec = _preview_min_hold_sec + _preview_exit_sec
+		var target_total_sec := canonical_beat_sec
+		if pacing_mode == "popup":
+			target_total_sec = maxf(max_anim_sec, SettingsManager.auto_delay)
+		else:
+			target_total_sec = maxf(canonical_beat_sec, max_anim_sec)
+		_preview_min_hold_sec = maxf(0.0, target_total_sec - _preview_exit_sec)
+		_preview_total_est_sec = maxf(0.001, _preview_min_hold_sec + _preview_exit_sec)
 
 	preview_progress_changed.emit(target_beat, 0.0)
 

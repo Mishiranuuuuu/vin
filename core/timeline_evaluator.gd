@@ -48,6 +48,7 @@ const KIND_PRIORITY := {
 }
 
 const BLOCKING_KINDS := ["say", "narrator", "choice", "jump", "wait", "popup", "play_video"]
+const DEFAULT_BEAT_DURATION_MS := 1000
 
 
 static func get_priority(kind: String) -> int:
@@ -56,6 +57,101 @@ static func get_priority(kind: String) -> int:
 
 static func is_blocking(kind: String) -> bool:
 	return kind in BLOCKING_KINDS
+
+
+static func is_clip_blocking(clip: Dictionary) -> bool:
+	var k := String(clip.get("kind", ""))
+	if k == "popup" and not bool(clip.get("params", {}).get("blocking", true)):
+		return false
+	if k == "play_video" and not bool(clip.get("params", {}).get("wait_until_finished", true)):
+		return false
+	return is_blocking(k)
+
+
+## Canonical beat wait duration (in ms) for a non-blocking beat, shared by
+## TimelineRunner and StagePreview so editor preview and runtime stay in sync.
+static func compute_non_blocking_beat_ms(starting_here: Array) -> int:
+	var beat_wait_ms := DEFAULT_BEAT_DURATION_MS
+	for c in starting_here:
+		var end_ms := TimelineData.get_enter_ms(c) + TimelineData.get_duration_ms(c) + TimelineData.get_exit_ms(c)
+		if end_ms > beat_wait_ms:
+			beat_wait_ms = end_ms
+	return beat_wait_ms
+
+
+## Canonical beat pacing policy shared by TimelineRunner and StagePreview.
+## Classifies how `beat` should advance ("clock", "wait", "jump", "dialogue", "choice", "popup", "video")
+## and returns the exact canonical `duration_ms` for clock/wait/jump beats.
+static func compute_beat_pacing(clips: Array, beat: int) -> Dictionary:
+	var raw_starting: Array = []
+	for c in clips:
+		if int(c.get("beat", 0)) == beat:
+			raw_starting.append(c)
+	var starting_here := sort_clips_by_priority(raw_starting)
+	var blocking_clips: Array = []
+	for c in starting_here:
+		if is_clip_blocking(c):
+			blocking_clips.append(c)
+
+	if blocking_clips.is_empty():
+		return {
+			"has_blocking": false,
+			"mode": "clock",
+			"duration_ms": compute_non_blocking_beat_ms(starting_here),
+			"blocking_clips": blocking_clips,
+			"starting_here": starting_here,
+		}
+
+	var has_choice := false
+	var has_dialogue := false
+	var has_popup := false
+	var has_video := false
+	var has_wait := false
+	var has_jump := false
+	var total_wait_ms := 0
+	for c in blocking_clips:
+		var k := String(c.get("kind", ""))
+		var p: Dictionary = c.get("params", {})
+		match k:
+			"choice":
+				has_choice = true
+			"say", "narrator":
+				has_dialogue = true
+			"popup":
+				has_popup = true
+			"play_video":
+				has_video = true
+			"wait":
+				has_wait = true
+				var d := TimelineData.get_duration_ms(c)
+				if d <= 0:
+					d = int(p.get("duration_ms", 500))
+				total_wait_ms += TimelineData.get_enter_ms(c) + d + TimelineData.get_exit_ms(c)
+			"jump":
+				has_jump = true
+				total_wait_ms += TimelineData.get_enter_ms(c)
+
+	var mode := "wait"
+	if has_choice:
+		mode = "choice"
+	elif has_dialogue:
+		mode = "dialogue"
+	elif has_popup:
+		mode = "popup"
+	elif has_video:
+		mode = "video"
+	elif has_wait:
+		mode = "wait"
+	elif has_jump:
+		mode = "jump"
+
+	return {
+		"has_blocking": true,
+		"mode": mode,
+		"duration_ms": total_wait_ms,
+		"blocking_clips": blocking_clips,
+		"starting_here": starting_here,
+	}
 
 
 static func get_clip_span(clip: Dictionary) -> int:
@@ -311,12 +407,12 @@ static func evaluate_state_at(seq: Dictionary, target_seq: int, default_dialog_p
 						if is_current:
 							events.append("[FX] Auto-Close SubWin: %s" % sid)
 				"window_fullscreen":
-					if bool(p.get("enabled", false)) and active_fullscreen:
+					if bool(p.get("enabled", false)) and active_fullscreen and not _has_active_fullscreen_at(clips, b):
 						active_fullscreen = false
 						if is_current:
 							events.append("[SAFE] Auto-Exit Fullscreen" if safe_meta else "[FX] Auto-Exit Fullscreen")
 				"change_wallpaper":
-					if not active_wallpaper.is_empty():
+					if not active_wallpaper.is_empty() and not _has_active_wallpaper_at(clips, b):
 						active_wallpaper = ""
 						if is_current:
 							events.append("[SAFE] Auto-Restore Wallpaper" if safe_meta else "[FX] Auto-Restore Wallpaper")
@@ -618,11 +714,22 @@ static func evaluate_state_at(seq: Dictionary, target_seq: int, default_dialog_p
 				else:
 					active_bgm = String(top_audio.get("params", {}).get("track", active_bgm))
 
-		# 3e. Spanning Window Title (restores underlying title after shorter override ends)
+		# 3e. Spanning Window Title, Fullscreen & Wallpaper (restores underlying span after shorter override ends)
 		if not starting_kinds.has("window_title"):
 			var top_title := _latest_of_kind(continuing, "window_title")
 			if not top_title.is_empty():
 				active_title = String(top_title.get("params", {}).get("title", active_title))
+		if not starting_kinds.has("window_fullscreen"):
+			var top_fs := _latest_of_kind(continuing, "window_fullscreen")
+			if not top_fs.is_empty():
+				active_fullscreen = bool(top_fs.get("params", {}).get("enabled", false))
+		if not starting_kinds.has("change_wallpaper") and not starting_kinds.has("restore_wallpaper"):
+			var top_wp := _latest_of_kinds(continuing, ["change_wallpaper", "restore_wallpaper"])
+			if not top_wp.is_empty():
+				if String(top_wp.get("kind", "")) == "restore_wallpaper":
+					active_wallpaper = ""
+				else:
+					active_wallpaper = String(top_wp.get("params", {}).get("image", active_wallpaper))
 
 		# 3f. Spanning Variable overrides
 		for c in continuing:
@@ -787,3 +894,30 @@ static func _has_later_kind(all_clips: Array, kind: String, at_seq: int) -> bool
 			if sb <= at_seq and at_seq < sb + get_clip_span(c):
 				return true
 	return false
+
+
+static func _has_active_fullscreen_at(all_clips: Array, at_seq: int) -> bool:
+	var latest_start := -1
+	var latest_enabled := false
+	for c in all_clips:
+		if String(c.get("kind", "")) == "window_fullscreen":
+			var sb := int(c.get("beat", 0))
+			if sb <= at_seq and at_seq < sb + get_clip_span(c):
+				if sb >= latest_start:
+					latest_start = sb
+					latest_enabled = bool(c.get("params", {}).get("enabled", false))
+	return latest_start >= 0 and latest_enabled
+
+
+static func _has_active_wallpaper_at(all_clips: Array, at_seq: int) -> bool:
+	var latest_start := -1
+	var latest_is_change := false
+	for c in all_clips:
+		var k := String(c.get("kind", ""))
+		if k == "change_wallpaper" or k == "restore_wallpaper":
+			var sb := int(c.get("beat", 0))
+			if sb <= at_seq and at_seq < sb + get_clip_span(c):
+				if sb >= latest_start:
+					latest_start = sb
+					latest_is_change = (k == "change_wallpaper")
+	return latest_start >= 0 and latest_is_change

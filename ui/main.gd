@@ -88,7 +88,7 @@ func _ready() -> void:
 		var subtitle := String(GameBootstrap.manifest.get("subtitle", "")).strip_edges()
 		$MainMenu/Center/VBox/SubtitleLabel.text = subtitle
 		$MainMenu/Center/VBox/SubtitleLabel.visible = not subtitle.is_empty()
-		WindowController.set_title(title)
+		WindowController.set_title(title, true)
 		var packed_proj := TimelineData.load_from_file(GameBootstrap.get_timeline_path())
 		if not packed_proj.is_empty():
 			VNEngine.register_story(func(): return TimelineRunner.new(packed_proj, ""))
@@ -157,8 +157,8 @@ func _return_to_studio() -> void:
 	VNEngine.show_main_menu()
 	AudioManager.stop_music()
 	WindowController.close_all_sub_windows()
-	WindowController.set_fullscreen(false)
-	WindowController.resize_window(1280, 720, 0, "LINEAR", true)
+	WindowController.set_fullscreen(false, true)
+	WindowController.resize_window(1280, 720, 0, "LINEAR", true, true)
 	get_tree().change_scene_to_file("res://studio/studio.tscn")
 
 
@@ -1232,7 +1232,7 @@ func _build_settings_ui() -> void:
 	fs_check.toggled.connect(func(on: bool):
 		SettingsManager.fullscreen = on
 		SettingsManager.save_settings()
-		WindowController.set_fullscreen(on)
+		WindowController.set_fullscreen(on, true)
 	)
 	fs_row.add_child(fs_check)
 	vbox.add_child(fs_row)
@@ -1241,7 +1241,7 @@ func _build_settings_ui() -> void:
 	os_row.add_theme_constant_override("separation", 16)
 	var os_lbl := Label.new()
 	os_lbl.text = "Allow OS 4th-Wall Effects"
-	os_lbl.tooltip_text = "Enable/disable desktop wallpaper changes, OS popups, notifications, browser links, and force-close"
+	os_lbl.tooltip_text = "Enable/disable desktop wallpaper changes, OS popups, notifications, browser links, window manipulation, sub-windows, and force-close"
 	os_lbl.custom_minimum_size = Vector2(280, 0)
 	os_row.add_child(os_lbl)
 	var os_check := CheckButton.new()

@@ -111,9 +111,13 @@ func change_wallpaper(image_path: String) -> bool:
 		return false
 
 	if _saved_wallpaper_path.is_empty():
+		_load_wallpaper_backup()
+	if _saved_wallpaper_path.is_empty():
 		var cur := get_wallpaper()
-		if not cur.is_empty():
-			_save_wallpaper_backup(cur)
+		if cur.is_empty():
+			push_warning("[MetaOS] Aborting change_wallpaper: could not retrieve original desktop wallpaper for recovery backup.")
+			return false
+		_save_wallpaper_backup(cur)
 
 	var abs_path := _resolve_to_os_image_path(image_path)
 	if abs_path.is_empty():

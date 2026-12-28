@@ -62,7 +62,7 @@ func _ready() -> void:
 	WindowController.set_target_window(null)
 	WindowController.close_all_sub_windows()
 	AudioManager.stop_music()
-	WindowController.set_title("Vin Studio — Visual Novel Editor")
+	WindowController.set_title("Vin Studio — Visual Novel Editor", true)
 	VNEngine.game_window_close_requested.connect(_close_play_window)
 	if get_window() != null and not get_window().files_dropped.is_connected(_on_os_files_dropped):
 		get_window().files_dropped.connect(_on_os_files_dropped)
